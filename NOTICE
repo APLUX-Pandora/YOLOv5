@@ -1,0 +1,53 @@
+YOLOv5 Demo
+
+YOLOv5 (model)
+  By Ultralytics, licensed under AGPL-3.0 (https://github.com/ultralytics/yolov5).
+  The model files are distributed separately on Hugging Face; see its NOTICE.
+
+Qualcomm QNN runtime
+  See sdk/lib/qnn248/LICENSE.pdf and sdk/lib/qnn248/QNN_NOTICE.txt for the runtime terms and notices.
+
+OpenSSL
+  Statically linked into the native SDK. See LICENSES/OpenSSL-copyright.txt and LICENSES/Apache-2.0.txt.
+
+JSON for Modern C++
+  Used in the native SDK. See LICENSES/nlohmann-json-copyright.txt.
+
+Pandora Runtime and QNN Runtime integration
+  Copyright and license information shipped with the Runtime wheel and maintained with the
+  runtime components. See LICENSES/Apache-2.0.txt.
+
+Pandora GStreamer plugins and basics tutorial (gstreamer/plugins/, gstreamer/basics/)
+  - libgstpandoraoverlay.so: pandoraoverlay from pandora-gstreamer 1.2.1, licensed under Apache-2.0.
+    See LICENSES/Apache-2.0.txt.
+  - gstreamer/basics/: GStreamer basics tutorial scripts and C example from pandora-gstreamer 1.2.1,
+    licensed under Apache-2.0. See LICENSES/Apache-2.0.txt.
+  - libgstpandorayolov5.so: YOLOv5 GStreamer element for this Demo, built on the pandora-gstreamer
+    analyzer core (Apache-2.0). See LICENSES/Apache-2.0.txt.
+
+GStreamer and GLib
+  Both GStreamer plugins dynamically link to the GStreamer and GLib libraries installed on the
+  device (LGPL-2.1); no GStreamer or GLib code is bundled.
+
+Aidlux LMS
+  Installed separately on the device.
+
+Sample image (examples/assets/street.jpg)
+  "Street view in the quite Utrechtsestraat with people walking & talking" by Fons Heijnsbroek via Wikimedia Commons
+  (https://commons.wikimedia.org/wiki/File:Street_view_in_the_quite_Utrechtsestraat_with_people_walking_%26_talking;_free_photo_Amsterdam,_Fons_Heijnsbroek_12-10-2021.jpg), downscaled to 1920 px wide.
+  Dedicated to the public domain under CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
+
+Sample image (examples/assets/bus_stop.jpg)
+  "Moscow, Paveletskaya Square, people at bus stop Sept 2025 01" by Retired electrician via Wikimedia Commons
+  (https://commons.wikimedia.org/wiki/File:Moscow,_Paveletskaya_Square,_people_at_bus_stop_Sept_2025_01.jpg), downscaled to 1920 px wide.
+  Dedicated to the public domain under CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
+
+Sample image (examples/assets/city_hall_stop.jpg)
+  "City Hall Adelaide Street Stop 20 temporary stop Adelaide St Brisbane P1012763" by John Robert McPherson via Wikimedia Commons
+  (https://commons.wikimedia.org/wiki/File:City_Hall_Adelaide_Street_Stop_20_temporary_stop_Adelaide_St_Brisbane_P1012763.jpg), downscaled to 1920 px wide.
+  Dedicated to the public domain under CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
+
+Sample image (examples/assets/canal_path.jpg)
+  "People, walking over the gravel path along the canal Kattenburgervaart" by Fons Heijnsbroek via Wikimedia Commons
+  (https://commons.wikimedia.org/wiki/File:People,_walking_over_the_gravel_path_along_the_canal_Kattenburgervaart;_free_photo_Amsterdam_city,_Fons_Heijnsbroek_01-2022.jpg), downscaled to 1920 px wide.
+  Dedicated to the public domain under CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.

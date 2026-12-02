@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YOLOv5</title>
+  <link rel="icon" type="image/svg+xml" href="/static/pandora-mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <h1>YOLOv5</h1>
+    <div class="brand"><img class="logo" src="/static/logo.png" alt="APLUX"><span class="divider"></span><img class="mark" src="/static/pandora-mark.svg" alt=""><span class="name">Pandora</span></div>
+  </header>
+  <main>
+    <div class="session-bar">
+      <nav class="tabs" aria-label="Detection mode"><a id="single-tab" href="/">Single image</a><a id="video-tab" href="/video">Video streams</a></nav>
+      <div class="model-bar" aria-label="Model"><label>Model <select id="model" disabled></select></label><label>Precision <select id="precision" disabled></select></label></div>
+      <div class="connection"><span id="indicator" class="dot"></span><span id="connection">Connecting</span><span class="connection-note">On-device object detection</span></div>
+    </div>
+    <div class="workspace">
+      <div id="loading" class="loading" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><strong id="loading-title">Initializing</strong><span id="loading-note">Loading the model onto the NPU…</span></div>
+      <section class="pane source-pane" aria-label="Input images">
+        <div class="pane-header"><div><label>Input</label><strong id="input-title">Choose an image</strong></div>
+          <div class="header-actions"><label class="text-button upload">Upload<input id="upload" type="file" accept="image/jpeg,image/png,image/webp" hidden></label><button id="clear" class="text-button" disabled>Clear</button></div></div>
+        <div class="samples" id="samples" aria-label="Sample images"></div>
+        <div class="input-wrap" id="input-wrap"><div id="input-placeholder" class="placeholder"><span class="placeholder-icon" aria-hidden="true">▣</span><p>Pick a sample or upload a photo.</p><span>JPEG, PNG or WebP, up to 16 megapixels.</span></div><div id="inputs" class="thumbs"></div></div>
+        <div class="pane-footer"><label class="check"><input id="persons-only" type="checkbox"> Persons only</label><label class="slider">Score ≥ <input id="score" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="score-value">0.25</span></label></div>
+      </section>
+      <section class="pane result-pane" aria-label="Detections">
+        <div class="pane-header"><div><label>Result</label><strong id="result-title">Detections</strong></div><span class="output-tag">BOXES</span></div>
+        <div class="result-wrap"><div id="result-placeholder" class="placeholder"><span class="placeholder-icon" aria-hidden="true">⌖</span><p>Boxes and labels appear here.</p><span>Click Detect to run YOLOv5 on the NPU.</span></div><div id="results" class="results"></div></div>
+        <div class="pane-footer"><span id="summary">Ready when you are</span><span id="legend" class="legend">—</span></div>
+      </section>
+    </div>
+    <div class="action-row"><div id="status" role="status" aria-live="polite">Loading the detector…</div><div class="buttons"><button id="detect" class="button primary" disabled>Detect <span aria-hidden="true">↗</span></button></div></div>
+    <div id="progress" class="progress" hidden><span></span></div>
+    <div class="metrics" aria-label="Detection statistics"><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div><span>DETECTION TIME</span><strong id="m-time">—</strong></div><div class="metric-note" id="m-note">Pre-processing, NPU and decoding.<br>Measured on the device.</div></div>
+    <footer id="help">Picking a sample only fills the input; nothing runs until you click Detect. The Video streams tab runs up to 16 videos through the GStreamer element.</footer>
+  </main>
+</div>
+</body>
+</html>

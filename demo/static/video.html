@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YOLOv5 · Video streams</title>
+  <link rel="icon" type="image/svg+xml" href="/static/pandora-mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/video.js"></script>
+</head>
+<body class="video-page">
+<div class="shell">
+  <header class="topbar">
+    <h1>YOLOv5</h1>
+    <div class="brand"><img class="logo" src="/static/logo.png" alt="APLUX"><span class="divider"></span><img class="mark" src="/static/pandora-mark.svg" alt=""><span class="name">Pandora</span></div>
+  </header>
+  <main>
+    <div class="session-bar">
+      <nav class="tabs" aria-label="Detection mode"><a id="single-tab" href="/">Single image</a><a id="video-tab" href="/video" aria-current="page">Video streams</a></nav>
+      <div class="connection"><span id="indicator" class="dot"></span><span id="connection">Connecting</span><span class="connection-note">16 decoders · a YOLOv5 model per stream · RTSP out</span></div>
+    </div>
+
+    <section class="pane outputs-pane" aria-label="Output streams">
+      <div class="pane-header"><div><label>Output</label><strong>Watch the result in VLC or ffplay</strong></div><span class="output-tag">H.264 · RTSP</span></div>
+      <div class="outputs">
+        <div class="output-card"><div class="output-head"><strong>Overview</strong><span id="o-overview">All streams in one grid</span></div>
+          <div class="url-row"><code id="url-overview">—</code><button class="text-button copy" data-target="url-overview">Copy</button></div>
+          <div class="output-stats" id="s-overview">Start a session to open the stream.</div></div>
+        <div class="output-card"><div class="output-head"><strong>Zoom</strong><span id="o-zoom">The stream chosen below</span></div>
+          <div class="url-row"><code id="url-zoom">—</code><button class="text-button copy" data-target="url-zoom">Copy</button></div>
+          <div class="output-stats" id="s-zoom">Start a session to open the stream.</div></div>
+      </div>
+      <div class="pane-footer"><span>VLC: Media → Open Network Stream, paste the address. ffplay: <code>ffplay -rtsp_transport tcp &lt;address&gt;</code>. Players can join and leave at any time.</span><span id="clients"></span></div>
+    </section>
+
+    <div class="action-row"><div id="status" role="status" aria-live="polite">Loading…</div>
+      <div class="buttons"><label class="check"><input id="persons-only" type="checkbox" checked> Persons only</label><label class="slider">Score ≥ <input id="score" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="score-value">0.25</span></label>
+        <button id="start" class="button primary" disabled>Start <span aria-hidden="true">▶</span></button><button id="stop" class="button secondary" hidden>Stop</button></div></div>
+
+    <div class="workspace live">
+      <div id="loading" class="loading" role="status" aria-live="polite" hidden><span class="loading-ring" aria-hidden="true"></span><strong id="loading-title">Initializing</strong><span id="loading-note">Loading the models onto the NPU…</span></div>
+      <section class="pane" aria-label="Streams">
+        <div class="pane-header"><div><label>Streams</label><strong id="grid-title">Click a stream to show it on Zoom</strong></div><span class="output-tag">MODEL · FPS · ANALYSES</span></div>
+        <div class="grid-wrap"><div id="grid-placeholder" class="placeholder"><span class="placeholder-icon" aria-hidden="true">▦</span><p>The streams appear here while a session runs.</p><span>Each tile shows the stream's model, frame rate, analyses per second and the objects in it.</span></div><div id="grid" class="stream-grid"></div></div>
+        <div class="pane-footer"><span id="video-summary">—</span><span class="legend">Frames decoded per second · analyses per second · objects now</span></div>
+      </section>
+      <section class="pane result-pane" aria-label="Device load">
+        <div class="pane-header"><div><label>Device</label><strong>CPU and memory</strong></div><span class="output-tag">LAST 60 S</span></div>
+        <div class="load">
+          <div class="load-row"><div class="load-label"><span>CPU</span><strong id="cpu">—</strong></div><canvas id="cpu-chart" width="600" height="90" aria-label="CPU load over the last 60 seconds"></canvas></div>
+          <div id="cores" class="cores" aria-label="Load per core"></div>
+          <div class="load-row"><div class="load-label"><span>MEMORY</span><strong id="mem">—</strong></div><canvas id="mem-chart" width="600" height="90" aria-label="Memory use over the last 60 seconds"></canvas></div>
+          <div class="load-note" id="mem-note">—</div>
+        </div>
+      </section>
+    </div>
+
+    <div class="metrics" aria-label="Pipeline statistics"><div><span>STREAMS</span><strong id="m-streams">—</strong></div><div><span>DECODED FPS (ALL)</span><strong id="m-decoded">—</strong></div><div><span>ANALYSES / S PER STREAM</span><strong id="m-analyses">—</strong></div><div><span>INFERENCES / S (ALL)</span><strong id="m-inferences">—</strong></div><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div class="metric-note">Decoding, detection, drawing and encoding all run on the device; the page only receives these numbers.</div></div>
+
+    <section class="pane inputs-pane" aria-label="Inputs">
+      <div class="pane-header"><div><label>Inputs</label><strong id="inputs-title">Up to 16 streams</strong></div>
+        <div class="header-actions"><label class="all-models">All streams <select id="all-models"></select></label><button id="fill" class="text-button">Fill with samples</button><button id="clear" class="text-button">Clear all</button></div></div>
+      <div id="slots" class="slots"></div>
+      <div class="pane-footer"><span>Upload an H.264 mp4 (up to 1920×1080, 64 MB; it loops), or enter an rtsp://host/path or rtmp://host/app/stream address.</span><span id="inputs-count"></span></div>
+    </section>
+    <details class="pipeline"><summary>Pipeline running on the device</summary><pre id="pipeline">Start a session to see it.</pre></details>
+    <footer>The overview grid follows the number of inputs. The board decodes at most 16 streams at a time. Uploaded videos stay on the device until the Demo stops.</footer>
+  </main>
+</div>
+</body>
+</html>

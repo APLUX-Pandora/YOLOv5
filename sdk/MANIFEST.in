@@ -1,0 +1,4 @@
+include VERSION
+recursive-include include *.h
+recursive-include lib *
+include wheels/pandora_runtime-*.whl
