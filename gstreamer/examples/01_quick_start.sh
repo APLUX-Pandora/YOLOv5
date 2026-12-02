@@ -1,7 +1,9 @@
 #!/bin/bash
 # 01 Quick start: detect persons in a video file on the board and watch the result on your computer.
 # One pipeline, served as an RTSP stream by the board:
-#   video file (looped) -> decoder -> pandorayolov5 -> pandoraoverlay -> encoder -> RTSP
+#   video file (looped) -> hardware decoder (NV12) -> pandorayolov5 -> pandoraoverlay -> encoder -> RTSP
+#   NV12 from the hardware decoder ($HW_CAPS) feeds pandorayolov5 directly, engaging the fused pandora-vision
+#   NV12 NEON preprocessing fast path (auto BT.601/BT.709, zero extra properties); do not insert videoconvert to RGB.
 #   usage:  gstreamer/examples/01_quick_start.sh [INPUT.mp4=street.mp4]
 #           without INPUT, street.mp4 is made from examples/assets/street.jpg (10 s, 1080p30); any H.264 mp4 works
 #   watch:  open rtsp://<board-ip>:8554/detect in VLC (Media > Open Network Stream) or with

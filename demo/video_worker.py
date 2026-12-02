@@ -9,13 +9,15 @@ outputs:
 demo/server.py starts it with the system Python, which has the GStreamer bindings (python3-gi); the Demo's
 virtual environment does not. Control and statistics are served on 127.0.0.1 only, for the server to relay:
   GET /stats          JSON: state, per-stream frames, analyses and objects, output frames and bytes, CPU, memory, pipeline
-  POST /select?i=N    show stream N on /zoom
+  POST /select?i=N         show stream N on /zoom
+  POST /analysis-fps?fps=X update analysis-fps on active detectors
   POST /stop          end the pipeline and exit
 
 `video_worker.py --probe FILE OUT.h264` checks an upload and writes its H.264 stream for looping.
 """
 import argparse
 import json
+import math
 import os
 import resource
 import subprocess
@@ -37,6 +39,9 @@ from gi.repository import GLib, Gst, GstApp, GstPbutils, GstRtspServer, GstVideo
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_STREAMS = 16
+ANALYSIS_FPS_MIN = 0.1
+ANALYSIS_FPS_MAX = 120.0
+DEFAULT_ANALYSIS_FPS = 120.0
 OVERVIEW = (1920, 1080)
 QUEUE = "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0"
 # Hardware H.264 encoder settings: constant bit rate and an IDR frame every 30 frames, so players can join
@@ -128,9 +133,13 @@ class Worker:
         self.inputs = config["inputs"][:MAX_STREAMS]
         self.n = len(self.inputs)
         self.detectors = config["detectors"]
+        self.analysis_fps = float(config.get("analysis_fps", DEFAULT_ANALYSIS_FPS))
         self.objects = [0] * self.n
         self.analyses = [0] * self.n
         self.frames = [0] * self.n
+        self._hud_last_t = None
+        self._hud_last_frames = [0] * self.n
+        self._hud_last_analyses = [0] * self.n
         self.zoom = 0
         self.pipeline = None
         self.outputs = {}
@@ -147,13 +156,16 @@ class Worker:
             g += 1
         self.grid = g
         tw, th = OVERVIEW[0] // g // 2 * 2, OVERVIEW[1] // g // 2 * 2
+        # textoverlay renders in-place on video/x-raw NV12; with memory:GBM it attaches
+        # meta:GstVideoOverlayComposition caps that qtivcomposer rejects.
         hw = p["HW_CAPS"]
+        nv12 = "video/x-raw,format=NV12"
         enc = {name: f"{p['H264_ENC']} {ENCODE.format(bitrate=rate)} ! h264parse config-interval=-1 "
                      f"! video/x-h264,stream-format=byte-stream,alignment=au "
                      f"! appsink name={name} sync=true max-buffers=4 drop=false emit-signals=true"
                for name, rate in OUTPUTS.items()}
         parts = [f"pandorayolov5 name=det{k} model=\"{d['model']}\" precision={d['precision']} class-id={d['class_id']} "
-                 f"score-threshold={c['score_threshold']} analysis-fps=10 post-messages=true"
+                 f"score-threshold={c['score_threshold']} analysis-fps={self.analysis_fps:g} post-messages=true"
                  for k, d in enumerate(self.detectors)]
         parts += [f"{p['COMPOSER']} name=mix background=0 {p['COMPOSER_OPTS']} " + " ".join(
                      f"sink_{i}::position=<{(i % g) * tw},{(i // g) * th}> sink_{i}::dimensions=<{tw},{th}>"
@@ -178,7 +190,9 @@ class Worker:
                 src = f"rtmp2src name=src{i} ! flvdemux ! h264parse"
             k = item["detector"]
             detect = "" if k is None else f"det{k}.sink_{i} det{k}.src_{i} ! {QUEUE} ! pandoraoverlay ! "
-            parts.append(f"{src} ! {QUEUE} ! {p['H264_DEC']} ! {hw} ! {QUEUE} ! {detect}tee name=t{i} "
+            hud = (f'textoverlay name=hud{i} text="" halignment=right valignment=top '
+                   f'shaded-background=true font-desc="Sans, Bold 22" ! ')
+            parts.append(f"{src} ! {QUEUE} ! {p['H264_DEC']} ! {nv12} ! {QUEUE} ! {detect}{hud}tee name=t{i} "
                          f"t{i}. ! {QUEUE} ! mix.sink_{i} t{i}. ! {QUEUE} ! sel.sink_{i}")
         return " ".join(parts)
 
@@ -216,6 +230,49 @@ class Worker:
         event = GstVideo.video_event_new_upstream_force_key_unit(Gst.CLOCK_TIME_NONE, True, 0)
         self.pipeline.get_by_name("zoom").send_event(event)
         return False
+
+    def set_analysis_fps(self, value):
+        """Updates analysis-fps on every pandorayolov5 element while the pipeline is running."""
+        if not math.isfinite(value) or not ANALYSIS_FPS_MIN <= value <= ANALYSIS_FPS_MAX:
+            return f"Analysis FPS must be between {ANALYSIS_FPS_MIN:g} and {ANALYSIS_FPS_MAX:g}"
+        if self.pipeline is None or self.state in ("stopped", "error"):
+            return "The pipeline is not running"
+        self.analysis_fps = float(value)
+        GLib.idle_add(self._set_analysis_fps, self.analysis_fps)
+        return None
+
+    def _set_analysis_fps(self, value):
+        if self.pipeline is not None:
+            for k in range(len(self.detectors)):
+                det = self.pipeline.get_by_name(f"det{k}")
+                if det is not None:
+                    det.set_property("analysis-fps", value)
+        return False
+
+    def _update_hud(self):
+        if self.pipeline is None or self.state in ("stopped", "error"):
+            return False
+        now = time.monotonic()
+        frames = list(self.frames)
+        analyses = list(self.analyses)
+        if self._hud_last_t is not None and self.state == "playing":
+            dt = now - self._hud_last_t
+            if dt > 0:
+                for i, item in enumerate(self.inputs):
+                    hud = self.pipeline.get_by_name(f"hud{i}")
+                    if hud is None:
+                        continue
+                    fps = (frames[i] - self._hud_last_frames[i]) / dt
+                    if item["detector"] is not None:
+                        afps = (analyses[i] - self._hud_last_analyses[i]) / dt
+                        text = f"{fps:.1f} fps · {afps:.1f}/s"
+                    else:
+                        text = f"{fps:.1f} fps"
+                    hud.set_property("text", text)
+        self._hud_last_t = now
+        self._hud_last_frames = frames
+        self._hud_last_analyses = analyses
+        return True
 
     def stop(self):
         self.exit.set()
@@ -278,12 +335,13 @@ class Worker:
             self.state, self.error = "error", self.describe_error(message) if message else "The pipeline cannot start"
             self.pipeline.set_state(Gst.State.NULL)
             return
+        GLib.timeout_add_seconds(1, self._update_hud)
         self.loop.run()
 
     def stats(self, system):
         outputs = {name: {"frames": o.frames, "bytes": o.bytes, "clients": len(o.sources)}
                    for name, o in self.outputs.items()}
-        return dict(system, state=self.state, error=self.error, grid=self.grid, zoom=self.zoom,
+        return dict(system, state=self.state, error=self.error, grid=self.grid, zoom=self.zoom, analysis_fps=self.analysis_fps,
                     streams=[{"name": item["name"], "objects": self.objects[i], "frames": self.frames[i],
                               "analyses": self.analyses[i], "detector": item["detector"]}
                              for i, item in enumerate(self.inputs)],
@@ -352,6 +410,14 @@ def serve(worker, port):
             if url.path == "/select":
                 error = worker.select(int(parse_qs(url.query).get("i", ["0"])[0]))
                 return self._json({"zoom": worker.zoom, "error": error}, 409 if error else 200)
+            if url.path == "/analysis-fps":
+                raw = parse_qs(url.query).get("fps", [""])[0]
+                try:
+                    fps = float(raw)
+                except ValueError:
+                    return self._json({"error": "Invalid analysis_fps"}, 400)
+                error = worker.set_analysis_fps(fps)
+                return self._json({"analysis_fps": worker.analysis_fps, "error": error}, 409 if error else 200)
             if url.path == "/stop":
                 worker.stop()
                 return self._json({"state": "stopping"})

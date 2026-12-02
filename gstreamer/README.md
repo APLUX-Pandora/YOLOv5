@@ -48,7 +48,7 @@ multifilesrc location=street.h264 loop=true ... ! h264parse   read the video, in
   ! qtic2venc ... ! h264parse ! rtph264pay name=pay0          encode in hardware, send as RTSP
 ```
 
-To add detection to a pipeline of your own, insert `pandorayolov5 model=models/yolov5s precision=w8a8` right after the decoder, and `pandoraoverlay` after it if you want the boxes drawn.
+To add detection to a pipeline of your own, insert `pandorayolov5 model=models/yolov5s precision=w8a8` right after the decoder, and `pandoraoverlay` after it if you want the boxes drawn. `pandorayolov5` natively accepts hardware-decoded `NV12` (as well as system-memory `NV12`, `RGB`, and `BGR`), automatically detects format and colorimetry (`BT.601` / `BT.709`), and runs the fused `pandora-vision` NV12 NEON preprocessing fast path with no extra parameters. Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5` on decoded video streams; doing so adds CPU color-conversion overhead and bypasses the fused NV12 fast path.
 
 ### Change the settings
 
@@ -76,6 +76,7 @@ Advanced uses. Run them on the board from the Demo root, after `source gstreamer
 | [02 Many streams](#02-many-streams) | Decodes 16 videos, detects in all of them with one `pandorayolov5`, combines them into a 4×4 grid and serves it as one RTSP stream. The Web Demo's **Video streams** tab runs the same kind of pipeline, with a model per stream. |
 | [03 RTSP cameras](#03-rtsp-cameras) | Pulls 1–4 RTSP cameras, detects in them and pushes a 2×2 view to an RTSP server |
 | [04 Read the results](#04-read-the-results) | Reads the label, confidence and box of each detection in your own Python or C code |
+| [05 Input formats](#05-input-formats) | Compares the recommended hardware-decoded `NV12` fast path against the `RGB` input path on the same video |
 
 ### 02 Many streams
 
@@ -119,6 +120,27 @@ end of stream after 300 frames
 ```
 
 Put your own logic where the boxes are printed. The Python version runs with the system Python, which has the GStreamer bindings (`python3-gi`); the Demo's virtual environment does not.
+
+### 05 Input formats
+
+Compare hardware-decoded `NV12` passed directly into `pandorayolov5` (recommended fast path, no `videoconvert`) against system-memory `RGB` input (for software RGB sources such as OpenCV or `appsrc`) on the same video:
+
+```bash
+gstreamer/examples/05_input_formats.sh                  # runs both NV12 and RGB (FORMAT=all)
+FORMAT=nv12 gstreamer/examples/05_input_formats.sh      # NV12 fast path only
+FORMAT=rgb  gstreamer/examples/05_input_formats.sh      # RGB input path only
+```
+
+Output:
+
+```text
+[nv12] Hardware-decoded NV12 direct into pandorayolov5 (recommended fused NV12 NEON fast path, no videoconvert)
+  result: 86 frames analyzed, 10 persons in the last one | elapsed: 0.82 s (300 frames, 365.9 fps)
+[rgb]  Software RGB input path (for OpenCV / appsrc RGB sources; do not insert videoconvert on NV12 streams)
+  result: 100 frames analyzed, 8 persons in the last one | elapsed: 8.83 s (300 frames, 34.0 fps)
+```
+
+Use direct `NV12` for hardware-decoded video and camera pipelines; never insert `videoconvert` to convert `NV12` to `RGB` before `pandorayolov5`. Use `RGB` input only when frames are already produced in software RGB.
 
 ## Requirements
 

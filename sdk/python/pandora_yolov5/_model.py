@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
+from PIL import Image
 
-from ._image import _load_rgb
+from ._image import NV12Image, _load_rgb
 from ._runtime import Runtime
 
 _Handle = C.c_void_p
@@ -18,6 +19,9 @@ _MAX_BATCH = 32
 _MAX_DETECTIONS = 300
 
 _FORMAT_RGB = 0
+_FORMAT_NV12 = 2
+_COLOR_BT601 = 0
+_COLOR_BT709 = 1
 _PRECISIONS = ("w8a8", "w8a16", "fp16")
 
 
@@ -190,31 +194,55 @@ class ObjectDetectionModel:
 
     def __call__(self, image, *, score_threshold=0.25, iou_threshold=0.45, class_id: Optional[int] = None,
                  max_detections=_MAX_DETECTIONS) -> Detections:
-        """Detect objects in one image (path, Pillow image or HxWx3 uint8 RGB array)."""
+        """Detect objects in one image (path, Pillow image, HxWx3 uint8 RGB array or NV12Image)."""
         return self._run([image], score_threshold, iou_threshold, class_id, max_detections)[0]
 
     def detect_batch(self, images, *, score_threshold=0.25, iou_threshold=0.45, class_id: Optional[int] = None,
                      max_detections=_MAX_DETECTIONS) -> List[Detections]:
-        """Detect objects in 1..32 images with one NPU execution; images may differ in size."""
-        images = list(images)
+        """Detect objects in 1..32 images with one NPU execution; images may differ in size and format."""
+        if isinstance(images, (str, bytes, os.PathLike, Image.Image, np.ndarray, NV12Image)):
+            raise TypeError("detect_batch expects an iterable of images, not a single image")
+        try:
+            images = list(images)
+        except TypeError as exc:
+            raise TypeError("detect_batch expects an iterable of images") from exc
         if not 1 <= len(images) <= _MAX_BATCH:
             raise ValueError(f"detect_batch takes 1..{_MAX_BATCH} images")
         return self._run(images, score_threshold, iou_threshold, class_id, max_detections)
 
     def _run(self, images, score_threshold, iou_threshold, class_id, max_detections):
         params = _params(score_threshold, iou_threshold, class_id, max_detections, len(self._labels))
-        arrays = [_load_rgb(image) for image in images]
-        n = len(arrays)
+        n = len(images)
         native = (_Image * n)()
-        for i, rgb in enumerate(arrays):
-            height, width = rgb.shape[:2]
-            native[i].format = _FORMAT_RGB
-            native[i].width, native[i].height = width, height
-            stride = rgb.strides[0]
-            if not (0 < stride < 2**32):
-                raise ValueError("Invalid image row stride")
-            native[i].planes[0] = rgb.ctypes.data
-            native[i].strides[0] = stride
+        keepalive = []
+        sizes = []
+        for i, image in enumerate(images):
+            if isinstance(image, NV12Image):
+                keepalive.append(image)
+                base = image._view.ctypes.data
+                native[i].format = _FORMAT_NV12
+                native[i].color = _COLOR_BT709 if image.color_space == "bt709" else _COLOR_BT601
+                native[i].width, native[i].height = image.width, image.height
+                native[i].planes[0] = base
+                native[i].planes[1] = base + image.y_stride * image.height
+                native[i].strides[0] = image.y_stride
+                native[i].strides[1] = image.uv_stride
+                sizes.append((image.width, image.height))
+            else:
+                rgb = _load_rgb(image)
+                keepalive.append(rgb)
+                height, width = rgb.shape[:2]
+                stride = rgb.strides[0]
+                if not (0 < stride < 2**31):
+                    raise ValueError("Invalid image row stride")
+                native[i].format = _FORMAT_RGB
+                native[i].color = _COLOR_BT601
+                native[i].width, native[i].height = width, height
+                native[i].planes[0] = rgb.ctypes.data
+                native[i].planes[1] = 0
+                native[i].strides[0] = stride
+                native[i].strides[1] = 0
+                sizes.append((width, height))
         storage = [(_Detection * max_detections)() for _ in range(n)]
         results = (_Result * n)(*[_Result(C.cast(s, C.POINTER(_Detection)), max_detections, 0) for s in storage])
         self._check_process()
@@ -238,8 +266,7 @@ class ObjectDetectionModel:
                 scores = np.zeros(0, dtype=np.float32)
                 class_ids = np.zeros(0, dtype=np.int32)
             labels = tuple(self._labels[c] for c in class_ids)
-            height, width = arrays[i].shape[:2]
-            out.append(Detections(boxes, scores, class_ids, labels, (width, height), inference_ms))
+            out.append(Detections(boxes, scores, class_ids, labels, sizes[i], inference_ms))
         return out
 
     def _check_process(self):

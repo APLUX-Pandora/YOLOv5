@@ -20,6 +20,8 @@ gst-inspect-1.0 pandorayolov5      # lists the pads and every property below
 | `sink_%u` (request) | in | `video/x-raw(memory:GBM)` NV12 straight from the hardware decoder, or system-memory NV12, RGB or BGR |
 | `src_%u` | out | The same caps as its `sink_%u`; buffers pass through unchanged, with the boxes attached |
 
+The element natively accepts hardware-decoded `video/x-raw(memory:GBM),format=NV12` as well as system-memory `NV12`, `RGB`, and `BGR`. When receiving `NV12` (GBM or system memory), it automatically detects the pixel format and colorimetry (`BT.601` / `BT.709`) and engages the fused `pandora-vision` NV12 NEON preprocessing fast path with no extra properties. **Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5`** on hardware-decoded video streams: CPU color conversion adds unnecessary overhead and bypasses the fused NV12 fast path. Use `RGB` or `BGR` input only when your upstream source is already software RGB/BGR (such as OpenCV or `appsrc`). See [examples/05_input_formats.sh](examples/05_input_formats.sh).
+
 Each stream uses one pad pair `sink_N` / `src_N`; one element serves 1–32 streams with one model (32 is the model's largest batch; a 33rd pad request is refused). Put the element right after the decoder and keep the queues around it short:
 
 ```text

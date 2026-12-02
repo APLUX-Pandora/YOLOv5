@@ -2,7 +2,8 @@
 # 02 Many streams with one model: decode N videos (1-32), detect on all of them with one pandorayolov5,
 # combine them into one grid and serve it as one RTSP stream. The Web Demo's Video streams tab runs this pipeline.
 # This is basics/08_mosaic.sh with the AI elements added after the decoders:
-#   N x (video file, looped -> decoder) -> pandorayolov5 (pad pair sink_N / src_N per stream) -> pandoraoverlay
+#   N x (video file, looped -> hardware decoder NV12) -> pandorayolov5 (pad pair sink_N / src_N per stream) -> pandoraoverlay
+#   Hardware-decoded NV12 ($HW_CAPS) goes straight into pandorayolov5 (fused NV12 NEON fast path; do not insert videoconvert to RGB).
 #     -> composer grid -> encoder -> RTP on a local UDP port -> gst-rtsp-server
 #   The pipeline runs in gst-launch-1.0 and keeps running; gst-rtsp-server only forwards its stream to players.
 #   (Many hardware streams inside gst-rtsp-server itself fail to import their buffers on this image.)

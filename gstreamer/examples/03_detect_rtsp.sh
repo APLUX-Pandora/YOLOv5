@@ -1,7 +1,8 @@
 #!/bin/bash
 # 03 Detect persons on 1-4 RTSP cameras and push one 2x2 view with the boxes to an RTSP server.
 # This is basics/06_rtsp_pull.sh for each camera, combined with 08_mosaic.sh and 07_rtsp_push.sh:
-#   N x (rtspsrc -> rtph264depay -> h264parse -> decoder) -> pandorayolov5 -> pandoraoverlay
+#   N x (rtspsrc -> rtph264depay -> h264parse -> hardware decoder NV12) -> pandorayolov5 -> pandoraoverlay
+#   Hardware-decoded NV12 ($HW_CAPS) goes straight into pandorayolov5 (fused NV12 NEON fast path; do not insert videoconvert to RGB).
 #     -> composer 2x2 -> encoder -> rtspclientsink
 #   adds to basics 06-08:  one pandorayolov5 for all cameras (pad pair sink_N / src_N per camera),
 #                          then pandoraoverlay on each camera

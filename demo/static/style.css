@@ -76,3 +76,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px;padding:16p
 /* Video streams: the model of each stream */
 .slot .slot-model{margin-left:24px;font-weight:600}.slot .slot-model.none{color:var(--muted);font-weight:400}.pane-header .all-models{display:flex;align-items:center;gap:7px;margin:0;font-size:11px;color:var(--muted);text-transform:none;letter-spacing:0}.pane-header .all-models select{font-size:12px;font-weight:600;min-width:0;background:white;border:1px solid var(--line);border-radius:8px;padding:6px 8px}.pane-header .all-models select:disabled{opacity:.55;cursor:default}
 .t-num{grid-row:span 3}.t-model{font-size:10px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fps-control{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.fps-control select{font-family:inherit;font-size:12px;font-weight:600;color:var(--ink);background:white;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+.fps-control select:disabled{opacity:.55;cursor:default}

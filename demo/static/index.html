@@ -36,7 +36,7 @@
     </div>
     <div class="action-row"><div id="status" role="status" aria-live="polite">Loading the detector…</div><div class="buttons"><button id="detect" class="button primary" disabled>Detect <span aria-hidden="true">↗</span></button></div></div>
     <div id="progress" class="progress" hidden><span></span></div>
-    <div class="metrics" aria-label="Detection statistics"><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div><span>DETECTION TIME</span><strong id="m-time">—</strong></div><div class="metric-note" id="m-note">Pre-processing, NPU and decoding.<br>Measured on the device.</div></div>
+    <div class="metrics" aria-label="Detection statistics"><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div><span>INFERENCE TIME</span><strong id="m-time">—</strong></div><div class="metric-note" id="m-note">Native NPU model inference.<br>Measured on the device.</div></div>
     <footer id="help">Picking a sample only fills the input; nothing runs until you click Detect. The Video streams tab runs up to 16 videos through the GStreamer element.</footer>
   </main>
 </div>

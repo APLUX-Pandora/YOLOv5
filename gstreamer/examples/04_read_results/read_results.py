@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """04 Read the boxes of pandorayolov5 in your own Python code.
 
-Builds the pipeline of 01 without the encoder, and reads the boxes attached to every frame
+Builds the pipeline of 01 without the encoder (hardware-decoded NV12 straight into pandorayolov5
+for the fused NV12 NEON fast path, without videoconvert to RGB), and reads the boxes attached to every frame
 (GstVideoRegionOfInterestMeta with an ObjectDetection parameter) in a pad probe. Put your own logic where
 the boxes are printed.
   adds to basics 10:  pandorayolov5 in the pipeline, and the label, confidence and box of each region

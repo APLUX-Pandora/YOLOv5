@@ -6,6 +6,7 @@ this device; the video page offers the same ones for each stream, and starts wit
 import argparse
 import atexit
 import json
+import math
 import os
 import re
 import shutil
@@ -33,6 +34,9 @@ VIDEOS = DEMO / "samples" / "videos"
 MAX_PIXELS = 16_000_000
 FORMATS = ("JPEG", "PNG", "WEBP")
 MAX_STREAMS = 16
+ANALYSIS_FPS_MIN = 0.1
+ANALYSIS_FPS_MAX = 120.0
+DEFAULT_ANALYSIS_FPS = 120.0
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -134,6 +138,22 @@ def _options(form, person):
         raise ValueError("Thresholds must be numbers") from exc
     class_id = person if form.get("persons_only") == "true" else None
     return {"score_threshold": score, "iou_threshold": iou, "class_id": class_id}
+
+
+def _parse_analysis_fps(value, default=DEFAULT_ANALYSIS_FPS):
+    if value is None:
+        if default is None:
+            raise ValueError("Analysis FPS is required")
+        return default
+    if type(value) is bool:
+        raise ValueError("Analysis FPS must be a number")
+    try:
+        fps = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("Analysis FPS must be a number") from None
+    if not math.isfinite(fps) or not ANALYSIS_FPS_MIN <= fps <= ANALYSIS_FPS_MAX:
+        raise ValueError(f"Analysis FPS must be between {ANALYSIS_FPS_MIN:g} and {ANALYSIS_FPS_MAX:g}")
+    return fps
 
 
 class Video:
@@ -252,6 +272,7 @@ class Video:
             raise ValueError("The score threshold must be a number") from None
         if not 0 < score <= 1:
             raise ValueError("The score threshold must be in (0, 1]")
+        analysis_fps = _parse_analysis_fps(spec.get("analysis_fps"))
         # Streams with the same model and precision share one pandorayolov5.
         pairs = sorted({c for c in chosen if c}, key=chosen.index)
         detectors = []
@@ -263,7 +284,7 @@ class Video:
                               "class_id": labels.index("person") if persons else -1})
         for entry, choice in zip(inputs, chosen):
             entry["detector"] = pairs.index(choice) if choice else None
-        config = {"inputs": inputs, "detectors": detectors, "score_threshold": score}
+        config = {"inputs": inputs, "detectors": detectors, "score_threshold": score, "analysis_fps": analysis_fps}
         with self.lock:
             self._stop()
             path = self.work / "session.json"
@@ -314,6 +335,10 @@ class Video:
 
     def select(self, index):
         return self._call("POST", f"/select?i={int(index)}")
+
+    def set_analysis_fps(self, value):
+        fps = _parse_analysis_fps(value, default=None)
+        return self._call("POST", f"/analysis-fps?fps={fps:g}")
 
     def _stop(self):
         proc, port = self.process, self.port
@@ -454,6 +479,18 @@ def make_app(detector, video):
     def video_select():
         data = request.get_json(force=True, silent=True) or {}
         result = video.select(data.get("index", 0))
+        if result is None:
+            return jsonify(error="No video session"), 409
+        return jsonify(result), (409 if result.get("error") else 200)
+
+    @app.post("/api/video/analysis-fps")
+    def video_analysis_fps():
+        data = request.get_json(force=True, silent=True)
+        data = data if isinstance(data, dict) else {}
+        try:
+            result = video.set_analysis_fps(data.get("analysis_fps"))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
         if result is None:
             return jsonify(error="No video session"), 409
         return jsonify(result), (409 if result.get("error") else 200)

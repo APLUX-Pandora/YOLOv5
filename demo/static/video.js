@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const MAX = 16, HISTORY = 60;
 let info = null, slots = [], running = false, stats = null, last = null, timer = null, still = [];
 let history = {cpu: [], mem: []};
-let startedAt = 0, hideTimer = null;
+let startedAt = 0, hideTimer = null, updatingFps = false;
 // slot: {type: '' | 'sample' | 'upload' | 'url', value, label, busy, model: 'name|precision', or '' for no detection}
 
 function setStatus(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
@@ -117,6 +117,7 @@ function refresh() {
   $('fill').disabled = $('clear').disabled = running;
   showAllModels();
   $('persons-only').disabled = $('score').disabled = running;
+  $('analysis-fps').disabled = !info?.available;
   $('inputs-count').textContent = `${n} of ${MAX} inputs`;
   if (!running) $('inputs-title').textContent = n ? `${n} stream${n > 1 ? 's' : ''}` : 'Up to 16 streams';
 }
@@ -135,7 +136,7 @@ async function start() {
   showLoading(inputs);
   try {
     const response = await fetch('/api/video/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({inputs, persons_only: $('persons-only').checked, score_threshold: Number($('score').value)})});
+      body: JSON.stringify({inputs, persons_only: $('persons-only').checked, score_threshold: Number($('score').value), analysis_fps: Number($('analysis-fps').value)})});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Start failed (${response.status})`);
     begin();
@@ -171,6 +172,20 @@ async function select(i) {
   setStatus(response.ok ? `Zoom shows stream ${i + 1}.` : data.error, !response.ok);
 }
 
+function formatAnalysisFps(fps) { return Number(fps) >= 120 ? 'Full' : `${Number(fps)} fps`; }
+
+async function setAnalysisFps(fps) {
+  if (!running) return;
+  updatingFps = true;
+  try {
+    const response = await fetch('/api/video/analysis-fps', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({analysis_fps: fps})});
+    const data = await response.json();
+    setStatus(response.ok ? `Analysis FPS set to ${formatAnalysisFps(data.analysis_fps ?? fps)}.` : (data.error || `Request failed (${response.status})`), !response.ok);
+  } catch { setStatus('Cannot reach the Demo.', true); }
+  finally { updatingFps = false; }
+}
+
 // ---- display ------------------------------------------------------------------------------------
 function drawGrid(rates, analyses) {
   const g = stats.grid, box = $('grid');
@@ -192,8 +207,8 @@ function drawGrid(rates, analyses) {
     tile.children[1].textContent = s.name.split('/').pop();
     const d = s.detector === null ? null : stats.detectors[s.detector];
     tile.children[2].textContent = d ? modelText(d.name, d.precision) : 'No detection';
-    const analysed = d ? ` · ${analyses ? analyses[i].toFixed(1) : '—'}/s · ${s.objects}` : '';
-    tile.children[3].textContent = still[i] >= 3 ? 'no signal' : `${rates ? rates[i].toFixed(0) : '—'} fps${analysed}`;
+    const analysed = d ? ` · ${analyses ? analyses[i].toFixed(1) : '—'}/s` : '';
+    tile.children[3].textContent = still[i] >= 3 ? 'no signal' : `${rates ? rates[i].toFixed(1) : '—'} fps${analysed}`;
   });
 }
 
@@ -239,6 +254,10 @@ async function poll() {
     const now = performance.now();
     let rates = null, analyses = null;
     if (stats.state === 'playing' && !$('loading').hidden) hideLoading();
+    if (!updatingFps && typeof stats.analysis_fps === 'number') {
+      const val = String(stats.analysis_fps);
+      if ([...$('analysis-fps').options].some(o => o.value === val)) $('analysis-fps').value = val;
+    }
     if (last && stats.state === 'playing') {
       const dt = (now - last.t) / 1000;
       rates = stats.streams.map((s, i) => (s.frames - last.frames[i]) / dt);
@@ -267,13 +286,14 @@ async function poll() {
     $('clients').textContent = `${stats.outputs.overview.clients + stats.outputs.zoom.clients} player(s) connected`;
     $('pipeline').textContent = stats.pipeline.replace(/ (?=(multifilesrc|rtspsrc|rtmp2src|input-selector|qtivcomposer|pandorayolov5|det\d+\.src_))/g, '\n');
     drawGrid(rates, analyses); drawLoad();
-    if (stats.state === 'playing' && !$('status').textContent.startsWith('Zoom') && !$('status').classList.contains('error')) setStatus('Running. Open the addresses above in VLC; click a stream to show it on Zoom.');
+    if (stats.state === 'playing' && !$('status').textContent.startsWith('Zoom') && !$('status').textContent.startsWith('Analysis FPS') && !$('status').classList.contains('error')) setStatus('Running. Open the addresses above in VLC; click a stream to show it on Zoom.');
   } catch { setStatus('Cannot reach the Demo.', true); }
   if (running) timer = setTimeout(poll, 1000);
 }
 
 async function init() {
   $('score').oninput = () => { $('score-value').textContent = Number($('score').value).toFixed(2); };
+  $('analysis-fps').onchange = () => setAnalysisFps(Number($('analysis-fps').value));
   $('fill').onclick = fillSamples;
   $('clear').onclick = () => { slots = Array.from({length: MAX}, emptySlot); renderSlots(); };
   $('all-models').onchange = () => {

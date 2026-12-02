@@ -96,8 +96,8 @@ async function detect() {
     $('result-placeholder').hidden = true;
     const objects = data.results.reduce((n, r) => n + r.objects.length, 0);
     $('m-objects').textContent = objects;
-    $('m-time').textContent = `${data.elapsed_ms.toFixed(1)} ms`;
-    $('summary').textContent = `${objects} objects · NPU ${data.npu_ms.toFixed(1)} ms`;
+    $('m-time').textContent = `${data.npu_ms.toFixed(1)} ms`;
+    $('summary').textContent = `${objects} objects · Inference ${data.npu_ms.toFixed(1)} ms · End-to-end ${data.elapsed_ms.toFixed(1)} ms`;
     showModel(data.current);   // another page may have switched the model
     setStatus('Done.');
   } catch (error) { setStatus(error.message, true); }
