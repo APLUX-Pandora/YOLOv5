@@ -6,7 +6,7 @@ boxes, and encodes two H.264 streams in hardware. A stream without a model goes 
 outputs:
   rtsp://<device>:<rtsp-port>/overview  all streams in one grid, 1920x1080
   rtsp://<device>:<rtsp-port>/zoom      the selected stream at its own resolution
-demo/server.py starts it with the system Python, which has the GStreamer bindings (python3-gi); the Demo's
+demo/gstreamer/server.py starts it with the system Python, which has the GStreamer bindings (python3-gi); the Demo's
 virtual environment does not. Control and statistics are served on 127.0.0.1 only, for the server to relay:
   GET /stats          JSON: state, per-stream frames, analyses and objects, output frames and bytes, CPU, memory, pipeline
   POST /select?i=N         show stream N on /zoom
@@ -37,7 +37,7 @@ gi.require_version("GstRtspServer", "1.0")
 gi.require_version("GstVideo", "1.0")
 from gi.repository import GLib, Gst, GstApp, GstPbutils, GstRtspServer, GstVideo  # noqa: E402,F401  (GstApp: appsink samples)
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 MAX_STREAMS = 16
 ANALYSIS_FPS_MIN = 0.1
 ANALYSIS_FPS_MAX = 120.0

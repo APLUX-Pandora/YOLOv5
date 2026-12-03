@@ -1,20 +1,18 @@
-# Use your own model
+# Use Your Own Model
 
-Convert a YOLOv5 you trained, add it as a model folder, and use it in Python, GStreamer and the Web Demo. You change no code and rebuild nothing: classes, input size and normalization come from the model folder.
+Turn a YOLOv5 `.pt` you trained into a model folder that works directly with the Python SDK, GStreamer plugin, and Web Demos — **no code changes or rebuilds needed**.
 
-## What you need
-
-- Your trained `.pt` from [Ultralytics YOLOv5](https://github.com/ultralytics/yolov5): a detection model of size n, s, m, l or x.
-- `labels.txt`: one class name per line, in the class id order used in training (the order of `names` in your data yaml).
-- An [AIMO](https://aimo.aidlux.com/) account whose results are encrypted (`*.ctx.bin.aidem` in the result zip). The SDK loads only encrypted models.
+1. Convert your `.pt` to an encrypted AIMO zip (`*.ctx.bin.aidem`).
+2. Run **`tools/make_model_json.py`** to package it into `models/<your_model>/` with `model.json`.
+3. Pass `models/<your_model>` to Python, GStreamer, or either Web Demo.
 
 ## 1. Convert with AIMO
 
-Use **one-click conversion** and choose the YOLOv5 model of the same size as yours, so that the conversion fits your network. In the browser, follow [one-click conversion](https://docsv2.aidlux.com/software/model-resource-optimization/aimo/aimo_one_click_conversion) and upload your `.pt`. Or use the AIMO Python SDK, on any computer with Python 3.9 or later:
+Use [AIMO One-Click Conversion](https://docsv2.aidlux.com/software/model-resource-optimization/aimo/aimo_one_click_conversion) (web UI or Python SDK) with an account that outputs encrypted `*.ctx.bin.aidem` models (`target_format = "qnn_2.48"`). Also prepare `labels.txt` (one class name per line, in your training YAML order).
 
 ```bash
 pip install aplux_aimo -i https://mirrors.aidlux.com/simple/
-export AIMO_API_KEY=...        # AIMO: user icon, user key
+export AIMO_API_KEY=...
 ```
 
 ```python
@@ -24,11 +22,11 @@ from aplux_aimo import AimoApi, TaskStatus
 api = AimoApi()
 api.login(os.environ["AIMO_API_KEY"])
 
-param = api.get_oneclick_param("YOLOv5s")        # the size you trained: YOLOv5n, s, m, l or x
-param.htp_socs = "qcs8550"                       # device
-param.mix_precision_options = "A8_W8"            # precision
-param.target_format = "qnn_2.48"                 # the QNN version this SDK ships
-param.input_shape = [640, 640]                   # height, width
+param = api.get_oneclick_param("YOLOv5s")   # YOLOv5n / s / m / l / x
+param.htp_socs = "qcs8550"                  # target chip
+param.mix_precision_options = "A16_W8"      # A8_W8 (w8a8) / A16_W8 (w8a16) / Afp16_Wfp16 (fp16)
+param.target_format = "qnn_2.48"
+param.input_shape = [640, 640]              # [height, width], multiples of 32
 param.color_mode = "rgb"
 param.running_mean = [0.0, 0.0, 0.0]
 param.running_std = [255.0, 255.0, 255.0]
@@ -41,91 +39,95 @@ else:
     print(task.get_info_log())
 ```
 
-It prints the path of the result zip, for example `aimo_result/best_save_path.zip`. Run it once for each device and precision you need; rename or move each zip before the next run.
+## 2. Package with `tools/make_model_json.py` (required)
 
-### Parameters
-
-| What | AIMO | In `model.json` | If it is wrong |
-| --- | --- | --- | --- |
-| Input size | `input_shape` = `[height, width]`, multiples of 32, at most 4096. Use the size you trained with, or a shape that fits your video, such as `[384, 640]` for 16:9 | `input.width`, `input.height` | Refused when loading |
-| Color order | `color_mode`: `rgb` or `bgr`; YOLOv5 trains on `rgb` | `input.color` | **No error, wrong boxes** |
-| Normalization | `running_mean`, `running_std`, in pixel values. A pixel becomes (pixel − mean) / std. YOLOv5 trains with mean 0 and std 255 | `input.mean`, `input.std` | **No error, wrong boxes** |
-| Precision | `mix_precision_options`: `A8_W8` or `Afp16_Wfp16` | In `targets`, and the folder `w8a8` or `fp16` | The error lists what the folder has |
-| Device | `htp_socs`, see below | In `targets`, and the device folder | The error names what is missing |
-| Calibration images | `quant_dataset_files=[...]` of `new_oneclick_task`; AIMO's own images are used without it. Images from your own data can suit a w8a8 model better | Not recorded | Lower accuracy |
-| Classes | Not a parameter; given in step 2 | `labels` | A wrong count is refused. **A wrong order gives no error and wrong names** |
-
-| Device | `htp_socs` | Device folder | Precisions |
-| --- | --- | --- | --- |
-| QCS8550 | `qcs8550` | `qcs8550` | `w8a8`, `fp16` |
-| QCS8625 | `qcs8625` | `qcs8625` | `w8a8`, `fp16` |
-| QCS8275 (Dragonwing IQ8) | `iq8qcs8625` | `qcs8275` | `w8a8`, `fp16` |
-| QCS9075 (Dragonwing IQ9) | `qcs9100` | `qcs9075` | `w8a8`, `fp16` |
-| QCS6490 | `sm7325` | `qcs6490` | `w8a8` |
-
-## 2. Make the model folder
-
-Copy the result zip (here as `result.zip`) and `labels.txt` to the device. From the Demo root:
+Do **not** place `.bin.aidem` files under `models/` by hand — the SDK reads `model.json` for input size, normalization, labels, and target lookup. Always run `tools/make_model_json.py` from the Demo root:
 
 ```bash
-python3 tools/make_model_json.py result.zip --model-dir models/my_model --labels labels.txt
+python3 tools/make_model_json.py result.zip \
+  --model-dir models/my_model \
+  --labels labels.txt
 ```
 
-It copies the encrypted model into the folder and writes `model.json`:
+It reads `qnn_model_info.json` from the zip, validates the input shape and class count, copies the encrypted model to `<model-dir>/<soc>/<precision>/<name>.bin.aidem`, and writes/updates `model.json`. Keep **one model per folder** (never mix a custom model into `models/yolov5s/`):
 
 ```text
-models/my_model/
-  model.json
-  qcs8550/
-    w8a8/
-      my_model.bin.aidem
+models/
+├── yolov5s/                              # Official model (untouched)
+│   ├── model.json
+│   └── qcs8550/w8a8/yolov5s.bin.aidem
+└── my_model/                             # Your model
+    ├── model.json
+    └── qcs8550/w8a16/my_model.bin.aidem
 ```
 
-- If you changed the color order, mean or std in AIMO, pass the same values: `--color bgr --mean 0 0 0 --std 255 255 255`. They cannot be read from the result.
-- Run the command again for each further result with the same `--model-dir`. One folder holds every device and precision of the same `.pt` with the same input size and normalization; for another input size make another folder. The values you gave the first time are kept.
-- `default_precision` is the precision of the first result you add; `--default-precision fp16` changes it.
-- Instead of `labels.txt` you can pass the `.pt` (`--labels best.pt`), in the YOLOv5 training environment with the YOLOv5 source directory on `PYTHONPATH` (or after installing the YOLOv5 repository's `requirements.txt` and setting `PYTHONPATH`).
+- **Add more precisions or chips**: re-run the same command with the same `--model-dir models/my_model` and the new zip to merge it into `targets`.
+- **Default precision**: the first precision added becomes `default_precision` (override with `--default-precision w8a16`).
+- **Custom color / normalization**: pass `--color bgr --mean ... --std ...` if you changed them in AIMO.
+- **Different input size**: use a separate `--model-dir` (e.g. `models/my_model_384x640`).
 
-## 3. Switch to it
+## 3. Variable parameters in `model.json`
 
-Change the model folder, and the precision if needed. Nothing else depends on the model:
+All per-model parameters live in `models/<your_model>/model.json`:
 
-| Where | Official model | Your model |
-| --- | --- | --- |
-| Python | `from_pretrained("models/yolov5s", precision="w8a8")` | `from_pretrained("models/my_model", precision="w8a8")` |
-| Python examples | `--model models/yolov5s` | `--model models/my_model --precision w8a8` |
-| GStreamer element | `model=models/yolov5s precision=w8a8` | `model=models/my_model precision=w8a8` |
-| GStreamer examples | `MODEL=models/yolov5s` | `MODEL=models/my_model PRECISION=w8a8 CLASS_ID=-1` |
-| Web Demo | `yolov5s` in the model lists | `my_model` in the model lists, after a restart |
+```json
+{
+  "family": "yolov5",
+  "name": "my_model",
+  "input": {
+    "width": 640,
+    "height": 640,
+    "color": "rgb",
+    "mean": [0, 0, 0],
+    "std": [255, 255, 255]
+  },
+  "default_precision": "w8a16",
+  "targets": {
+    "qcs8550": ["w8a8", "w8a16"]
+  },
+  "labels": ["helmet", "head"]
+}
+```
 
-- **Class ids** are your own. The GStreamer examples keep class 0 unless you set `CLASS_ID`; `-1` keeps all. List the ids with the command in the [Python API](../sdk/PYTHON_API.md#classes).
-- **Persons only** in the Web Demo applies when one of your labels is `person`.
-- **Batches and streams** work as with the official models: up to 32 images or streams, whatever the input size.
+| Field | Source | Editable in `model.json`? | If wrong |
+| --- | --- | --- | --- |
+| `input.width`, `input.height` | Auto-parsed from AIMO `qnn_model_info.json` | No (must match compiled model) | Refused on load |
+| `input.color` | Default `rgb`, or `--color` | Yes (must match AIMO) | **No error, wrong boxes** |
+| `input.mean`, `input.std` | Default `[0,0,0]` / `[255,255,255]`, or `--mean`/`--std` | Yes (must match AIMO) | **No error, wrong boxes** |
+| `labels` | `--labels labels.txt` (or `best.pt`) | Yes (keep count & training order) | Wrong count refused; **wrong order gives wrong class names** |
+| `default_precision` | First added precision, or `--default-precision` | Yes (must exist in `targets`) | Used when `precision` is omitted |
+| `targets` | Auto-maintained by `make_model_json.py` | Prefer re-running the script | `precision` selects `<soc>/<precision>/<name>.bin.aidem` |
 
-## 4. Check the result
+> **`precision` is a lookup key**, not runtime quantization: it chooses which `<soc>/<precision>/<name>.bin.aidem` to load inside the folder. If the folder only has `w8a16`, omitting `precision` loads `w8a16` automatically.
+
+## 4. Run your model
+
+### Python (same as [Python Usage](../README.md#4-python-usage))
 
 ```python
 from pandora_yolov5 import ObjectDetectionModel
 
-with ObjectDetectionModel.from_pretrained("models/my_model", precision="w8a8") as model:
+with ObjectDetectionModel.from_pretrained("models/my_model") as model:  # or precision="w8a16"
     print(model.name, model.precision, model.input_size, model.labels)
-    detections = model("test.jpg")
+    detections = model("examples/assets/bus_stop.jpg")
     for box, label, score in zip(detections.boxes, detections.labels, detections.scores):
         print(label, round(float(score), 2), box.round().tolist())
 ```
 
-Compare a few images with the results of your `.pt`. Boxes in the wrong place or very low scores usually mean a different color order, mean or std; right boxes with wrong names mean a different label order. If fp16 is right and w8a8 is not, try your own calibration images.
+### GStreamer & Web Demos
 
-## Errors
-
-| Message | What to do |
+| Where | How to use your model |
 | --- | --- |
-| The AIMO result is not encrypted | Use an AIMO account whose results are `*.ctx.bin.aidem` |
-| The output has N classes but there are M labels | Correct `labels.txt`, or check that you converted the right `.pt` |
-| Input height and width must be multiples of 32 | Convert again with another `input_shape` |
-| These labels differ from the ones already in model.json | Use a new `--model-dir`; one folder is one original model |
-| This result has input ... but model.json has ... | The input size or normalization differs from the first result; use another `--model-dir` |
-| The model's output is ... but model.json has N labels | Correct `labels` in `model.json`: the model was trained with another number of classes |
-| Input std values must be in (0, 255] | Give the same std as in AIMO |
-| The model has no ... files for ... | That device or precision is not in the folder; convert it and add it |
-| Model file not downloaded | The target is in `model.json`, but its `.bin.aidem` file is missing; copy the file or run `make_model_json.py` again |
+| **GStreamer examples** | `MODEL=models/my_model PRECISION=w8a16 CLASS_ID=-1 gstreamer/examples/01_quick_start.sh` |
+| **Web Demo (Python)** | `bash demo/python/run.sh --port 51120` — `my_model` appears in the model dropdown |
+| **Web Demo (GStreamer)** | `bash demo/gstreamer/run.sh --port 51121` — `my_model` appears in per-stream model selectors |
+
+## 5. Common errors
+
+| Error | Fix |
+| --- | --- |
+| `The AIMO result is not encrypted` | Use an AIMO account whose results contain `*.ctx.bin.aidem` |
+| `The output has N classes but there are M labels` | Fix `labels.txt` count to match your `.pt` |
+| `these labels differ from the ones already in model.json` | Use a new `--model-dir` (one model per folder) |
+| `The model has no <precision> files for <soc>` | Add that SoC/precision with `make_model_json.py`, or omit `precision` to use `default_precision` |
+| Wrong or empty boxes (no error) | Verify `input.color`, `input.mean`, `input.std` in `model.json` match AIMO |

@@ -55,7 +55,7 @@ To add detection to a pipeline of your own, insert `pandorayolov5 model=models/y
 | Property | Default | Meaning |
 | --- | --- | --- |
 | `model` | — | Model folder: `models/yolov5s`, another downloaded size, or your own model ([Model setup](../docs/MODEL_SETUP.md)) |
-| `precision` | the model's default (`w8a8`) | `w8a8` or `fp16`, from the precisions you downloaded (`w8a16` for your own AIMO conversion) |
+| `precision` | the model's default (`w8a8`) | `w8a8`, `w8a16` or `fp16`, from the precisions you downloaded |
 | `class-id` | `-1` (all classes) | Keep one class only, for example `0` for persons; the ids are the indexes of `labels` in the model folder's `model.json` ([list them](PLUGIN_API.md#classes)) |
 | `score-threshold` | `0.25` | Minimum score of a box |
 | `iou-threshold` | `0.45` | Overlap above which two boxes of one class are merged |

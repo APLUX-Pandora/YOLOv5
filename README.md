@@ -5,7 +5,7 @@
   <a href="https://github.com/APLUX-Pandora/YOLOv5"><img src="https://img.shields.io/badge/GitHub-YOLOv5-000000?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=555555" alt="GitHub: YOLOv5"></a>
 </p>
 
-Run YOLOv5 object detection on a Qualcomm NPU, from single images and batches in Python to many video streams in GStreamer pipelines. All five sizes (n, s, m, l, x), in w8a8 and fp16, use the same SDK and GStreamer element: to switch models, change only the model directory. Your own fine-tuned YOLOv5, with its own classes and input size, plugs in the same way.
+Run YOLOv5 object detection on a Qualcomm NPU, from single images and batches in Python to many video streams in GStreamer pipelines. All five sizes (n, s, m, l, x), in w8a8, w8a16 and fp16, use the same SDK and GStreamer element: to switch models, change only the model directory. Your own fine-tuned YOLOv5, with its own classes and input size, plugs in the same way.
 
 Based on [Ultralytics YOLOv5](https://github.com/ultralytics/yolov5).
 
@@ -61,16 +61,17 @@ To use your own fine-tuned YOLOv5, convert it with AIMO and add it as a model fo
 ## 3. Run the Web Demo
 
 ```bash
-bash demo/run.sh --port 51120
+bash demo/python/run.sh --port 51120
+bash demo/gstreamer/run.sh --port 51121
 ```
 
-Open `http://<device-ip>:51120/`. Pick a sample image or upload a photo and click **Detect**. The **Video streams** tab runs up to 16 videos through the GStreamer element and serves the result as RTSP (`rtsp://<device-ip>:8554/overview` and `/zoom`) for VLC; download its sample videos first:
+Open `http://<device-ip>:51120/` for single-image detection (pick a sample image or upload a photo and click **Detect**), or `http://<device-ip>:51121/` to run up to 16 video streams through the GStreamer element and serve the result as RTSP (`rtsp://<device-ip>:8554/overview` and `/zoom`) for VLC. For the GStreamer Web Demo, download its sample videos first:
 
 ```bash
 hf download APLUX-Pandora/YOLOv5 --local-dir . --include "samples/videos/*"
 ```
 
-Stop the Demo with `Ctrl+C`. See the [Web Demo guide](demo/README.md).
+Stop either Demo with `Ctrl+C`. See the [Web Demo guide](demo/README.md).
 
 ## 4. Python Usage
 

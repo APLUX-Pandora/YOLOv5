@@ -104,7 +104,6 @@ async function detect() {
   finally { running = false; $('progress').hidden = true; document.body.classList.remove('busy'); refresh(); }
 }
 async function init() {
-  $('single-tab').setAttribute('aria-current', 'page');
   $('score').oninput = () => { $('score-value').textContent = Number($('score').value).toFixed(2); };
   $('upload').onchange = () => { for (const file of $('upload').files) add({name: file.name, url: URL.createObjectURL(file), file}); $('upload').value = ''; };
   $('clear').onclick = () => { items = []; clearResults(); refresh(); };

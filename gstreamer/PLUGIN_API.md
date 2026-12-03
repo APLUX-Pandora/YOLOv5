@@ -75,7 +75,7 @@ pandorayolov5 name=vehicles model=models/yolov5s precision=w8a8 class-id=2
 | Property | Type | Default | Range | Applies | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `model` | string | — | — | at start | YOLOv5 model folder: `model.json` plus `<device>/<precision>/` files (see [Model setup](../docs/MODEL_SETUP.md)) |
-| `precision` | string | the model's default | `w8a8`, `w8a16`, `fp16` | at start | Precision to load; its files for this device must be present (the official models have `w8a8` and `fp16`) |
+| `precision` | string | the model's default | `w8a8`, `w8a16`, `fp16` | at start | Precision to load; its files for this device must be present (the official models have `w8a8`, `w8a16` and `fp16`; `w8a8` and `w8a16` on QCS6490) |
 | `performance-mode` | enum | `burst` | Runtime modes | at start | Pandora Runtime NPU mode (see [Runtime](../sdk/RUNTIME_API.md)) |
 | `score-threshold` | float | 0.25 | 0.01–1 | live | Minimum objectness × class score |
 | `iou-threshold` | float | 0.45 | 0–1 | live | Per-class non-maximum suppression IoU |

@@ -8,17 +8,17 @@
 
 ## Targets
 
-The Hugging Face repository holds one folder per model size (`yolov5n`, `yolov5s`, `yolov5m`, `yolov5l`, `yolov5x`), and in it one folder per device and precision. Larger sizes are more accurate and slower; `w8a8` is the default and the fastest precision, `fp16` keeps more precision. The SDK also loads `w8a16` models you convert yourself; the official models have none yet.
+The Hugging Face repository holds one folder per model size (`yolov5n`, `yolov5s`, `yolov5m`, `yolov5l`, `yolov5x`), and in it one folder per device and precision. Larger sizes are more accurate and slower; `w8a8` is the default and the fastest precision, `w8a16` and `fp16` keep more precision.
 
 Pick the device folder for your device's SoC and a precision:
 
 | Device | Device folder | Precisions |
 | --- | --- | --- |
-| QCS8550 | `qcs8550` | `w8a8`, `fp16` |
-| QCS8625 | `qcs8625` | `w8a8`, `fp16` |
-| QCS8275 (Dragonwing IQ8) | `qcs8275` | `w8a8`, `fp16` |
-| QCS9075 (Dragonwing IQ9) | `qcs9075` | `w8a8`, `fp16` |
-| QCS6490 | `qcs6490` | `w8a8` (QCS6490 has no fp16) |
+| QCS8550 | `qcs8550` | `w8a8`, `w8a16`, `fp16` |
+| QCS8625 | `qcs8625` | `w8a8`, `w8a16`, `fp16` |
+| QCS8275 (Dragonwing IQ8) | `qcs8275` | `w8a8`, `w8a16`, `fp16` |
+| QCS9075 (Dragonwing IQ9) | `qcs9075` | `w8a8`, `w8a16`, `fp16` |
+| QCS6490 | `qcs6490` | `w8a8`, `w8a16` (QCS6490 has no fp16) |
 
 ## Download
 
@@ -59,5 +59,5 @@ A YOLOv5 you trained yourself, with your own classes, input size and normalizati
 | Model file not downloaded | Download the folder named in the message |
 | Cannot read model file, or a model file that does not load | Download the folder again |
 | model.json is in an older format | Download the size's `model.json` again |
-| QCS6490 does not support fp16 | Use w8a8 |
+| QCS6490 does not support fp16 | Use w8a8 or w8a16 |
 | Model authorization error | Check device activation |

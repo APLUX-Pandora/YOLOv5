@@ -34,7 +34,7 @@ with ObjectDetectionModel.from_pretrained("models/yolov5s", precision="w8a8") as
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `model_dir` | path | required | A YOLOv5 model folder: `model.json` plus `<device>/<precision>/` files, as downloaded (see [Model setup](../docs/MODEL_SETUP.md)) or made from your own AIMO conversion |
-| `precision` | `str` or `None` | `None` | `"w8a8"`, `"w8a16"` or `"fp16"`; `None` uses the model's `default_precision`. That precision's files for this device must be present; the official models have `w8a8` and `fp16` |
+| `precision` | `str` or `None` | `None` | `"w8a8"`, `"w8a16"` or `"fp16"`; `None` uses the model's `default_precision`. That precision's files for this device must be present; the official models have `w8a8`, `w8a16` and `fp16` (`w8a8` and `w8a16` on QCS6490) |
 | `runtime` | `Runtime` or `None` | `None` | Hardware settings, see [Runtime](RUNTIME_API.md) |
 
 ### Choose the model and precision

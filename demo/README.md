@@ -1,26 +1,41 @@
-# Web Demo
+# Web Demos
 
-Follow [Install](../README.md#1-install) and [Get the model](../README.md#2-get-the-model). For the **Video streams** tab, also download the sample videos from the Demo root:
+Follow [Install](../README.md#1-install) and [Get the model](../README.md#2-get-the-model). This repository provides two independent Web Demos under `demo/`:
+
+| Demo | Path | Launch command (from Demo root, in `.venv`) | Purpose |
+| --- | --- | --- | --- |
+| Single image (Python SDK) | `demo/python/` | `bash demo/python/run.sh --port 51120` | Single-image detection using only `.venv` and the public `pandora_yolov5` Python SDK (no GStreamer or `python3-gi`) |
+| Multi-stream video (GStreamer) | `demo/gstreamer/` | `bash demo/gstreamer/run.sh --port 51121` | Up to 16 hardware-decoded video streams through `pandorayolov5` and `pandoraoverlay`, served as RTSP |
+
+Each Web Demo offers every model folder in `models/` (`--models` selects another folder) and starts with YOLOv5s in its default precision (`--model` and `--precision` select another).
+
+## Single image (`demo/python/`)
+
+From the Demo root, in the activated `.venv`:
+
+```bash
+bash demo/python/run.sh --port 51120
+```
+
+Open `http://<device-ip>:51120`, replacing `<device-ip>` with the IP address of the device running the Demo.
+
+Pick a sample image or upload a JPEG, PNG or WebP photo (up to 16 megapixels), then click **Detect**. The page draws the boxes with labels and scores and shows the native NPU inference time (`result.inference_ms`) measured on the device. **Model** and **Precision** list what is downloaded for this device; choosing another one loads it onto the NPU while the page shows that it is initializing, and the previous model is released. A model that cannot be loaded leaves the current one in place. **Persons only** keeps the `person` class, for models that have one; the slider sets the score threshold. Picking a sample only fills the input; nothing runs until you click **Detect**.
+
+## Multi-stream video (`demo/gstreamer/`)
+
+Download the sample videos from the Demo root first:
 
 ```bash
 hf download APLUX-Pandora/YOLOv5 --local-dir . --include "samples/videos/*"
 ```
 
-From the Demo root, in the activated environment:
+Then start the GStreamer Web Demo from the Demo root, in the activated `.venv`:
 
 ```bash
-bash demo/run.sh --port 51120
+bash demo/gstreamer/run.sh --port 51121
 ```
 
-The Demo offers every model folder in `models/` (`--models` selects another folder) and starts with YOLOv5s in its default precision; `--model` and `--precision` start with another one.
-
-Open `http://<device-ip>:51120`, replacing `<device-ip>` with the IP address of the device running the Demo.
-
-## Single image
-
-Pick a sample image or upload a JPEG, PNG or WebP photo (up to 16 megapixels), then click **Detect**. The page draws the boxes with labels and scores and shows the native NPU inference time measured on the device. **Model** and **Precision** list what is downloaded for this device; choosing another one loads it onto the NPU while the page shows that it is initializing, and the previous model is released. A model that cannot be loaded leaves the current one in place. **Persons only** keeps the `person` class, for models that have one; the slider sets the score threshold. Picking a sample only fills the input; nothing runs until you click **Detect**.
-
-## Video streams
+Open `http://<device-ip>:51121`, replacing `<device-ip>` with the IP address of the device running the Demo.
 
 Up to 16 videos run through one GStreamer pipeline on the device: hardware decoders, one `pandorayolov5` for each model and precision in use, `pandoraoverlay` drawing the boxes, and two hardware H.264 encoders. The result leaves the device as two RTSP streams, as it would in a real deployment; watch them in VLC (Media → Open Network Stream) or with `ffplay -rtsp_transport tcp <address>`:
 
@@ -36,10 +51,10 @@ Up to 16 videos run through one GStreamer pipeline on the device: hardware decod
 - The page shows the decoded frames per second of all streams, the average analyses per second of the analyzed streams, the inferences per second, the objects, both outputs' frame rate, bit rate and players, and the device CPU (per core) and memory over the last 60 seconds. **Pipeline running on the device** shows the pipeline, ready to adapt; the [GStreamer guide](../gstreamer/README.md) explains its parts.
 - **Stop** ends the session. One session runs at a time; reopening the page shows the running session.
 
-With the 16 sample videos on QCS8550, every stream is decoded at its full rate (24 or 25 fps), each stream is analyzed about 8 times per second with YOLOv5s w8a8 (every third frame), and the device CPU is about 40% busy. Heavier models update the boxes less often, while the video keeps its frame rate. **Persons only** applies to the models that have a `person` class.
+Each stream is decoded in hardware at its source frame rate; heavier models update boxes less frequently while video playback stays smooth. **Persons only** applies to the models that have a `person` class.
 
-The tab needs the GStreamer Python bindings of the system Python (`/usr/bin/python3` with `python3-gi`, preinstalled on the Aidlux image). `demo/video_worker.py` runs the pipeline and the RTSP server with it; `--system-python` selects another interpreter and `--rtsp-port` another RTSP port.
+The GStreamer Web Demo needs the GStreamer Python bindings of the system Python (`/usr/bin/python3` with `python3-gi`). `demo/gstreamer/video_worker.py` runs the pipeline and the RTSP server with it; `--system-python` selects another interpreter and `--rtsp-port` another RTSP port.
 
 ## Notes
 
-The pages use the public `pandora_yolov5` API and the `pandorayolov5` element, like the examples. The page itself only receives numbers; video stays on the device and the RTSP streams. Single-image detection serves one request at a time; a request that arrives while another runs is rejected with a message. Uploaded videos stay in a temporary folder on the device until the Demo stops. `--host` defaults to `0.0.0.0` and `--port` to `51120`. No authentication or TLS is provided; use a trusted LAN. Stop the server with `Ctrl+C`.
+`demo/python/` uses the public `pandora_yolov5` API and `demo/gstreamer/` uses the `pandorayolov5` GStreamer element, like the examples. The GStreamer page itself only receives numbers; video stays on the device and the RTSP streams. Single-image detection serves one request at a time; a request that arrives while another runs is rejected with a message. Uploaded videos stay in a temporary folder on the device until the Demo stops. `--host` defaults to `0.0.0.0`; `--port` defaults to `51120` for `demo/python/` and `51121` for `demo/gstreamer/`. No authentication or TLS is provided; use a trusted LAN. Stop either server with `Ctrl+C`.

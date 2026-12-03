@@ -1,8 +1,8 @@
-"""YOLOv5 Web Demo: single-image detection, and up to 16 video streams through the GStreamer element, served as RTSP.
+"""YOLOv5 GStreamer Web Demo: up to 16 video streams through the GStreamer element, served as RTSP.
 
-The single-image page offers every model folder under --models (default models/) and the precisions downloaded for
-this device; the video page offers the same ones for each stream, and starts with YOLOv5s w8a8 when it is installed.
-"Persons only" applies to models with a "person" class."""
+Offers every model folder under --models (default models/) and the precisions downloaded for this device
+for each stream, starting with YOLOv5s w8a8 when it is installed. "Persons only" applies to models with
+a "person" class."""
 import argparse
 import atexit
 import json
@@ -20,29 +20,18 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from io import BytesIO
 from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
-from pandora_yolov5 import ObjectDetectionModel
-from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parent
-DEMO = ROOT.parent
-ASSETS = DEMO / "examples" / "assets"
+DEMO = ROOT.parents[1]
 VIDEOS = DEMO / "samples" / "videos"
-MAX_PIXELS = 16_000_000
-FORMATS = ("JPEG", "PNG", "WEBP")
 MAX_STREAMS = 16
 ANALYSIS_FPS_MIN = 0.1
 ANALYSIS_FPS_MAX = 120.0
 DEFAULT_ANALYSIS_FPS = 120.0
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-
-def _samples():
-    return sorted(p.name for p in ASSETS.glob("*.jpg"))
-
 
 SOCS = {603: ("qcs8550",), 702: ("qcs8625",), 675: ("qcs8275", "qcs8625"), 676: ("qcs9075",),
         497: ("qcs6490",), 498: ("qcs6490",)}   # Linux soc_id -> model folders the SDK loads, in order
@@ -77,69 +66,6 @@ def installed_models(root):
     return {name: found[name] for name in order}
 
 
-class Detector:
-    """The loaded model of the single-image page. A switch opens the new model before it closes the old one, so a
-    model that cannot be loaded leaves the current one in place."""
-
-    def __init__(self, models, name, precision):
-        self.models = models
-        self.busy = threading.Lock()
-        self.model = None
-        self.load(name, precision)
-
-    def load(self, name, precision):
-        entry = self.models.get(name)
-        if entry is None or precision not in entry["precisions"]:
-            raise ValueError("Choose an installed model and precision")
-        new = ObjectDetectionModel.from_pretrained(entry["path"], precision=precision)
-        old, self.model, self.name = self.model, new, name
-        self.person = new.labels.index("person") if "person" in new.labels else None
-        if old is not None:
-            old.close()
-
-    def describe(self):
-        return {"name": self.name, "precision": self.model.precision, "input_size": list(self.model.input_size),
-                "classes": len(self.model.labels), "person": self.person is not None}
-
-
-def _open(storage=None, sample=None):
-    if sample is not None:
-        if sample not in _samples():
-            raise ValueError("Unknown sample image")
-        source = ASSETS / sample
-    else:
-        source = BytesIO(storage.read())
-    with Image.open(source, formats=FORMATS) as image:
-        if image.width * image.height > MAX_PIXELS:
-            raise ValueError("Choose an image under 16 megapixels")
-        if getattr(image, "n_frames", 1) != 1:
-            raise ValueError("Choose a single still image")
-        return ImageOps.exif_transpose(image).convert("RGB")
-
-
-def _payload(detections):
-    return {
-        "width": detections.image_size[0],
-        "height": detections.image_size[1],
-        "objects": [
-            {"label": label, "class_id": int(class_id), "score": round(float(score), 4),
-             "box": [round(float(v), 1) for v in box]}
-            for box, label, score, class_id in zip(detections.boxes, detections.labels, detections.scores,
-                                                    detections.class_ids)
-        ],
-    }
-
-
-def _options(form, person):
-    try:
-        score = float(form.get("score_threshold", 0.25))
-        iou = float(form.get("iou_threshold", 0.45))
-    except ValueError as exc:
-        raise ValueError("Thresholds must be numbers") from exc
-    class_id = person if form.get("persons_only") == "true" else None
-    return {"score_threshold": score, "iou_threshold": iou, "class_id": class_id}
-
-
 def _parse_analysis_fps(value, default=DEFAULT_ANALYSIS_FPS):
     if value is None:
         if default is None:
@@ -157,7 +83,7 @@ def _parse_analysis_fps(value, default=DEFAULT_ANALYSIS_FPS):
 
 
 class Video:
-    """Runs demo/video_worker.py (system Python, GStreamer) for one multi-stream session at a time."""
+    """Runs demo/gstreamer/video_worker.py (system Python, GStreamer) for one multi-stream session at a time."""
 
     def __init__(self, models, default, python, rtsp_port):
         self.models = models                 # as installed_models() returns them
@@ -185,10 +111,13 @@ class Video:
 
     def _check(self):
         """Why the video page cannot run here, or None."""
-        probe = subprocess.run([self.python, "-c", "import gi; gi.require_version('Gst', '1.0'); "
-                                "from gi.repository import Gst; Gst.init(None); "
-                                "print(all(Gst.ElementFactory.find(e) for e in ('pandorayolov5', 'pandoraoverlay')))"],
-                               capture_output=True, text=True, env=self._env())
+        try:
+            probe = subprocess.run([self.python, "-c", "import gi; gi.require_version('Gst', '1.0'); "
+                                    "from gi.repository import Gst; Gst.init(None); "
+                                    "print(all(Gst.ElementFactory.find(e) for e in ('pandorayolov5', 'pandoraoverlay')))"],
+                                   capture_output=True, text=True, env=self._env(), timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return f"The video page needs the GStreamer Python bindings in {self.python} (package python3-gi)."
         if probe.returncode != 0:
             return f"The video page needs the GStreamer Python bindings in {self.python} (package python3-gi)."
         if probe.stdout.strip() != "True":
@@ -236,7 +165,7 @@ class Video:
             raise ValueError("Stream address contains unsupported characters")
         if re.fullmatch(r"rtsp://[^\s\"'\\!]+", url):
             return {"name": url, "kind": "rtsp", "url": url}
-        if re.fullmatch(r"rtmp://[^/\s\"'\\!]+/[^/\s\"'\\!]+/[^\s\"'\\!]+", url):
+        if re.fullmatch(r"rtmp://[^/\s\"'\\!]+/[^/\s\"'\\!]+/[^/\s\"'\\!]+", url):
             return {"name": url, "kind": "rtmp", "url": url}
         if url.startswith("rtmp://"):
             raise ValueError("RTMP addresses need an application and a stream name: rtmp://host/app/stream")
@@ -361,81 +290,13 @@ class Video:
         shutil.rmtree(self.work, ignore_errors=True)
 
 
-def make_app(detector, video):
+def make_app(video):
     app = Flask(__name__, static_folder=str(ROOT / "static"))
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
-    busy = detector.busy
 
     @app.get("/")
     def index():
         return send_from_directory(ROOT / "static", "index.html")
-
-    @app.get("/video")
-    def video_page():
-        return send_from_directory(ROOT / "static", "video.html")
-
-    @app.get("/samples/<path:name>")
-    def sample(name):
-        if name not in _samples():
-            return jsonify(error="Unknown sample image"), 404
-        return send_from_directory(ASSETS, name)
-
-    @app.get("/api/info")
-    def info():
-        models = [{"name": name, "precisions": m["precisions"], "default": m["default"]}
-                  for name, m in detector.models.items()]
-        return jsonify(samples=_samples(), models=models, current=detector.describe())
-
-    @app.post("/api/model")
-    def switch():
-        data = request.get_json(force=True, silent=True)
-        data = data if isinstance(data, dict) else {}
-        if not busy.acquire(blocking=False):
-            return jsonify(error="The detector is busy; try again in a moment."), 409
-        try:
-            start = time.perf_counter()
-            detector.load(str(data.get("name", "")), str(data.get("precision", "")))
-            elapsed = (time.perf_counter() - start) * 1000
-            return jsonify(current=detector.describe(), elapsed_ms=round(elapsed, 1))
-        except ValueError as exc:
-            return jsonify(error=str(exc), current=detector.describe()), 400
-        except (OSError, RuntimeError) as exc:
-            app.logger.exception("Loading the model failed")
-            return jsonify(error=f"Could not load this model: {exc}", current=detector.describe()), 503
-        finally:
-            busy.release()
-
-    @app.post("/api/detect")
-    def detect():
-        try:
-            form = request.form
-            files = request.files.getlist("image")
-            sample = request.form.get("sample")
-            if sample:
-                image = _open(sample=sample)
-            elif len(files) == 1 and files[0].filename:
-                image = _open(files[0])
-            else:
-                return jsonify(error="Choose one image."), 400
-        except (OSError, ValueError, Image.DecompressionBombError) as exc:
-            return jsonify(error=str(exc) if isinstance(exc, ValueError) else "Could not read this image."), 400
-        if not busy.acquire(blocking=False):
-            return jsonify(error="The detector is busy; try again in a moment."), 409
-        try:
-            options = _options(form, detector.person)
-            start = time.perf_counter()
-            result = detector.model(image, **options)
-            elapsed = (time.perf_counter() - start) * 1000
-            current = detector.describe()
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-        except RuntimeError:
-            app.logger.exception("Detection failed")
-            return jsonify(error="Detection failed. Please try again."), 503
-        finally:
-            busy.release()
-        return jsonify(elapsed_ms=round(elapsed, 1), npu_ms=round(result.inference_ms, 1), current=current,
-                       results=[_payload(result)])
 
     @app.get("/api/video/info")
     def video_info():
@@ -464,8 +325,8 @@ def make_app(detector, video):
             return jsonify(error=video.reason), 503
         try:
             video.start(request.get_json(force=True, silent=True) or {})
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
+        except (ValueError, subprocess.TimeoutExpired) as exc:
+            return jsonify(error=str(exc) if isinstance(exc, ValueError) else "Preparing the video took too long."), 400
         except RuntimeError as exc:
             return jsonify(error=str(exc)), 503
         return jsonify(ok=True)
@@ -477,8 +338,17 @@ def make_app(detector, video):
 
     @app.post("/api/video/select")
     def video_select():
-        data = request.get_json(force=True, silent=True) or {}
-        result = video.select(data.get("index", 0))
+        data = request.get_json(force=True, silent=True)
+        data = data if isinstance(data, dict) else {}
+        index = data.get("index", 0)
+        if type(index) is bool or not isinstance(index, int):
+            try:
+                if type(index) is bool:
+                    raise ValueError
+                index = int(index)
+            except (TypeError, ValueError):
+                return jsonify(error="Stream index must be an integer"), 400
+        result = video.select(index)
         if result is None:
             return jsonify(error="No video session"), 409
         return jsonify(result), (409 if result.get("error") else 200)
@@ -504,17 +374,17 @@ def make_app(detector, video):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="YOLOv5 Web Demo")
+    parser = argparse.ArgumentParser(description="YOLOv5 GStreamer Web Demo (multi-stream video)")
     parser.add_argument("--models", type=Path, default=Path("models"),
                         help="folder with the YOLOv5 model folders, or one model folder")
-    parser.add_argument("--model", help="model to start with (default: yolov5s, else the first one installed)")
+    parser.add_argument("--model", help="default model for streams (default: yolov5s, else the first one installed)")
     parser.add_argument("--precision", choices=PRECISIONS,
-                        help="precision to start with (default: the model's default_precision)")
+                        help="default precision for streams (default: w8a8 when installed, else model default)")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=51120)
+    parser.add_argument("--port", type=int, default=51121)
     parser.add_argument("--system-python", default="/usr/bin/python3",
-                        help="Python with the GStreamer bindings, for the video page")
-    parser.add_argument("--rtsp-port", type=int, default=8554, help="RTSP port of the video page's output streams")
+                        help="Python with the GStreamer bindings, for the video worker")
+    parser.add_argument("--rtsp-port", type=int, default=8554, help="RTSP port of the output streams")
     args = parser.parse_args()
     models = installed_models(args.models)
     if not models:
@@ -522,18 +392,13 @@ def main():
     name = args.model or ("yolov5s" if "yolov5s" in models else next(iter(models)))
     if name not in models:
         parser.error(f"{name} is not installed; installed models: {', '.join(models)}")
-    precision = args.precision or models[name]["default"]
+    default_precision = "w8a8" if "w8a8" in models[name]["precisions"] else models[name]["default"]
+    precision = args.precision or default_precision
     if precision not in models[name]["precisions"]:
         parser.error(f"{name} has no {precision} files here; available: {', '.join(models[name]['precisions'])}")
-    detector = Detector(models, name, precision)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # stop the video worker and close the model
-    try:
-        # The video page's default is YOLOv5s w8a8; without it, the start-up model.
-        default = ("yolov5s", "w8a8") if "w8a8" in models.get("yolov5s", {}).get("precisions", ()) else (name, precision)
-        video = Video(models, default, args.system_python, args.rtsp_port)
-        make_app(detector, video).run(host=args.host, port=args.port, threaded=True, use_reloader=False)
-    finally:
-        detector.model.close()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # stop the video worker through atexit
+    video = Video(models, (name, precision), args.system_python, args.rtsp_port)
+    make_app(video).run(host=args.host, port=args.port, threaded=True, use_reloader=False)
 
 
 if __name__ == "__main__":
