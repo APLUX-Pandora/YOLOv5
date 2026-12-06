@@ -6,8 +6,8 @@
  * the boxes are printed.
  *   adds to basics 10:  pandorayolov5 in the pipeline, and the label, confidence and box of each region
  *   build:  gstreamer/examples/04_read_results/build.sh
- *   usage:  gstreamer/examples/04_read_results/read_results [INPUT.mp4=street.mp4]
- *           (without INPUT, street.mp4 is made as in 01)
+ *   usage:  gstreamer/examples/04_read_results/read_results [INPUT.mp4=samples/videos/pedestrian_area.mp4]
+ *           (without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01)
  *   env:    MODEL, PRECISION, CLASS_ID (as in 01)
  *   you should see, once a second:  frame 30: 10 persons
  *                                     person 73% at 1032,508 38x94
@@ -88,7 +88,7 @@ int main(int argc, char **argv) {
     gst_object_unref(factory);
     gchar *here = g_path_get_dirname(argv[0]);
     gchar *examples = g_build_filename(here, "..", NULL);
-    const char *source = argc > 1 ? argv[1] : "street.mp4";
+    const char *source = argc > 1 ? argv[1] : "samples/videos/pedestrian_area.mp4";
     if (argc < 2) {
         gchar *cmd = g_strdup_printf("'%s/_street_sample.sh' '%s'", examples, source);
         g_free(shell(cmd));

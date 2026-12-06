@@ -23,13 +23,7 @@ Pick a sample image or upload a JPEG, PNG or WebP photo (up to 16 megapixels), t
 
 ## Multi-stream video (`demo/gstreamer/`)
 
-Download the sample videos from the Demo root first:
-
-```bash
-hf download APLUX-Pandora/YOLOv5 --local-dir . --include "samples/videos/*"
-```
-
-Then start the GStreamer Web Demo from the Demo root, in the activated `.venv`:
+Start the GStreamer Web Demo from the Demo root, in the activated `.venv` (sample videos are bundled in `samples/videos/`):
 
 ```bash
 bash demo/gstreamer/run.sh --port 51121

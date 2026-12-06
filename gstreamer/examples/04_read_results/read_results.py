@@ -6,8 +6,8 @@ for the fused NV12 NEON fast path, without videoconvert to RGB), and reads the b
 (GstVideoRegionOfInterestMeta with an ObjectDetection parameter) in a pad probe. Put your own logic where
 the boxes are printed.
   adds to basics 10:  pandorayolov5 in the pipeline, and the label, confidence and box of each region
-  usage:  /usr/bin/python3 gstreamer/examples/04_read_results/read_results.py [INPUT.mp4=street.mp4]
-          (the system Python, which has the GStreamer bindings python3-gi; without INPUT, street.mp4 is made as in 01)
+  usage:  /usr/bin/python3 gstreamer/examples/04_read_results/read_results.py [INPUT.mp4=samples/videos/pedestrian_area.mp4]
+          (the system Python, which has the GStreamer bindings python3-gi; without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01)
   env:    MODEL, PRECISION, CLASS_ID (as in 01)
   you should see, once a second:  frame 30: 10 persons
                                     person 73% at 1032,508 38x94
@@ -61,7 +61,7 @@ def main():
     Gst.init(None)
     if Gst.ElementFactory.find("pandorayolov5") is None:
         sys.exit("pandorayolov5 cannot be loaded; run first: source gstreamer/setup_env.sh")
-    source = sys.argv[1] if len(sys.argv) > 1 else "street.mp4"
+    source = sys.argv[1] if len(sys.argv) > 1 else "samples/videos/pedestrian_area.mp4"
     if len(sys.argv) < 2:
         subprocess.run([str(EXAMPLES / "_street_sample.sh"), source], check=True)
     model = os.environ.get("MODEL", str(EXAMPLES.parents[1] / "models" / "yolov5s"))

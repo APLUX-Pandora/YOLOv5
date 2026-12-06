@@ -9,17 +9,17 @@
 #     Never insert videoconvert to convert NV12 to RGB before pandorayolov5 on decoded video streams: CPU color
 #     conversion adds heavy overhead and bypasses the fused NV12 fast path.
 #   adds to basics/03_decode_file.sh: compares NV12 direct input and RGB input into pandorayolov5 with detections, time and FPS
-#   usage:  gstreamer/examples/05_input_formats.sh [INPUT.mp4=street.mp4]
+#   usage:  gstreamer/examples/05_input_formats.sh [INPUT.mp4=samples/videos/pedestrian_area.mp4]
 #           FORMAT=nv12 gstreamer/examples/05_input_formats.sh
 #           FORMAT=rgb  gstreamer/examples/05_input_formats.sh
-#           (without INPUT, street.mp4 is made as in 01)
+#           (without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01)
 #   env:    FORMAT (nv12, rgb, or all; default: all), MODEL, PRECISION, CLASS_ID (as in 01),
 #           ANALYSIS_FPS (frames analyzed per second, default: 10)
 #   you should see: for each selected format, the analyzed frames, detections in the last frame, elapsed time and FPS
 set -eu
 . "$(dirname "$0")/_common.sh"
 
-IN=${1:-street.mp4}
+IN=${1:-samples/videos/pedestrian_area.mp4}
 FORMAT=${FORMAT:-all}
 ANALYSIS_FPS=${ANALYSIS_FPS:-10}
 

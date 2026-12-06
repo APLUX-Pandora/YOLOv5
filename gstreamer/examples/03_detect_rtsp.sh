@@ -8,7 +8,7 @@
 #                          then pandoraoverlay on each camera
 #   usage:  gstreamer/examples/03_detect_rtsp.sh [OUTPUT_URL=rtsp://127.0.0.1:8555/live] [CAMERA_URL ...=rtsp://127.0.0.1:8554/live]
 #           To try it on one board, first start in two other terminals:
-#             gstreamer/basics/05_rtsp_serve.sh street.mp4   the camera (street.mp4 from 01; without it, a test pattern)
+#             gstreamer/basics/05_rtsp_serve.sh samples/videos/pedestrian_area.mp4   the camera (samples/videos/pedestrian_area.mp4 from 01; without it, a test pattern)
 #             gstreamer/basics/05_rtsp_serve.sh --record     the receiving server; writes received.ts
 #           Stop with Ctrl-C, or it stops when the camera stream ends.
 #   env:    MODEL, PRECISION, CLASS_ID, OVERLAY (as in 01), ANALYSIS_FPS (frames analyzed per second per camera, default 10)

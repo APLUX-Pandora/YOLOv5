@@ -8,9 +8,9 @@
 #   The pipeline runs in gst-launch-1.0 and keeps running; gst-rtsp-server only forwards its stream to players.
 #   (Many hardware streams inside gst-rtsp-server itself fail to import their buffers on this image.)
 #   grid:  1920x1080; 1-4 streams 2x2, 5-9 3x3, 10-16 4x4, 17-25 5x5, 26-32 6x6
-#   usage:  gstreamer/examples/02_many_streams.sh [INPUT.mp4=street.mp4] [N=16]
+#   usage:  gstreamer/examples/02_many_streams.sh [INPUT.mp4=samples/videos/pedestrian_area.mp4] [N=16]
 #           DETECT="1 3 5 7" gstreamer/examples/02_many_streams.sh   # detect on these streams only (0 to N-1)
-#           every stream plays INPUT; without INPUT, street.mp4 is made as in 01
+#           every stream plays INPUT; without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01
 #   watch:  rtsp://<board-ip>:8554/overview, as in 01 (one player at a time). Ctrl-C stops both.
 #   env:    DETECT (default: all streams), MODEL, PRECISION, CLASS_ID, OVERLAY, PORT (as in 01), ANALYSIS_FPS (frames analyzed per second per stream, default 10),
 #           UDP_PORT (local port between the two, default 5600)
@@ -19,7 +19,7 @@
 #                   for example `CPU 45% busy, memory 6.3 of 14.8 GB used` with 16 streams
 set -u
 . "$(dirname "$0")/_common.sh"
-IN=${1:-street.mp4}; N=${2:-16}; PORT=${PORT:-8554}; UDP_PORT=${UDP_PORT:-5600}; LOG=many_streams.log
+IN=${1:-samples/videos/pedestrian_area.mp4}; N=${2:-16}; PORT=${PORT:-8554}; UDP_PORT=${UDP_PORT:-5600}; LOG=many_streams.log
 [ -n "${1:-}" ] || "$HERE/_street_sample.sh" "$IN" || exit 1
 [ "$N" -ge 1 ] && [ "$N" -le 32 ] || { echo "N must be 1 to 32 (one pandorayolov5 takes up to 32 streams)" >&2; exit 1; }
 DETECT=${DETECT:-$(seq -s ' ' 0 $((N - 1)))}

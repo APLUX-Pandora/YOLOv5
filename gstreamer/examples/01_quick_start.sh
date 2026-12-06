@@ -4,8 +4,8 @@
 #   video file (looped) -> hardware decoder (NV12) -> pandorayolov5 -> pandoraoverlay -> encoder -> RTSP
 #   NV12 from the hardware decoder ($HW_CAPS) feeds pandorayolov5 directly, engaging the fused pandora-vision
 #   NV12 NEON preprocessing fast path (auto BT.601/BT.709, zero extra properties); do not insert videoconvert to RGB.
-#   usage:  gstreamer/examples/01_quick_start.sh [INPUT.mp4=street.mp4]
-#           without INPUT, street.mp4 is made from examples/assets/street.jpg (10 s, 1080p30); any H.264 mp4 works
+#   usage:  gstreamer/examples/01_quick_start.sh [INPUT.mp4=samples/videos/pedestrian_area.mp4]
+#           without INPUT, samples/videos/pedestrian_area.mp4 is made from examples/assets/street.jpg (10 s, 1080p30); any H.264 mp4 works
 #   watch:  open rtsp://<board-ip>:8554/detect in VLC (Media > Open Network Stream) or with
 #           ffplay -rtsp_transport tcp rtsp://<board-ip>:8554/detect; the pipeline starts when a player connects,
 #           so open it in one player at a time. Ctrl-C stops the server.
@@ -15,7 +15,7 @@
 #   you should see: `Serving rtsp://<board-ip>:8554/detect ...`; the player shows the video with the persons boxed
 set -eu
 . "$(dirname "$0")/_common.sh"
-IN=${1:-street.mp4}; PORT=${PORT:-8554}
+IN=${1:-samples/videos/pedestrian_area.mp4}; PORT=${PORT:-8554}
 [ -n "${1:-}" ] || "$HERE/_street_sample.sh" "$IN"
 loop_source "$IN"
 PIPELINE="$SRC ! $H264_DEC ! $HW_CAPS \

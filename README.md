@@ -65,11 +65,7 @@ bash demo/python/run.sh --port 51120
 bash demo/gstreamer/run.sh --port 51121
 ```
 
-Open `http://<device-ip>:51120/` for single-image detection (pick a sample image or upload a photo and click **Detect**), or `http://<device-ip>:51121/` to run up to 16 video streams through the GStreamer element and serve the result as RTSP (`rtsp://<device-ip>:8554/overview` and `/zoom`) for VLC. For the GStreamer Web Demo, download its sample videos first:
-
-```bash
-hf download APLUX-Pandora/YOLOv5 --local-dir . --include "samples/videos/*"
-```
+Open `http://<device-ip>:51120/` for single-image detection (pick a sample image or upload a photo and click **Detect**), or `http://<device-ip>:51121/` to run up to 16 video streams through the GStreamer element and serve the result as RTSP (`rtsp://<device-ip>:8554/overview` and `/zoom`) for VLC. Sample videos are bundled in `samples/videos/`.
 
 Stop either Demo with `Ctrl+C`. See the [Web Demo guide](demo/README.md).
 

@@ -51,3 +51,26 @@ Sample image (examples/assets/canal_path.jpg)
   "People, walking over the gravel path along the canal Kattenburgervaart" by Fons Heijnsbroek via Wikimedia Commons
   (https://commons.wikimedia.org/wiki/File:People,_walking_over_the_gravel_path_along_the_canal_Kattenburgervaart;_free_photo_Amsterdam_city,_Fons_Heijnsbroek_01-2022.jpg), downscaled to 1920 px wide.
   Dedicated to the public domain under CC0 1.0 Universal. See LICENSES/CC0-1.0.txt.
+
+Sample videos (samples/videos/)
+  See also samples/videos/SOURCES.md. All sample videos are dedicated to the public domain
+  under CC0 1.0 Universal; see LICENSES/CC0-1.0.txt.
+
+  - samples/videos/crosswalk_1.mp4
+    "DiagonalCrosswalkYongeDundas.webm" by Raysonho @ Open Grid Scheduler / Grid Engine
+    via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm).
+    License: CC0 1.0 Universal (LICENSES/CC0-1.0.txt).
+    Modifications: trimmed to 0-28 s and re-encoded to 1080p H.264 without audio.
+
+  - samples/videos/crosswalk_2.mp4
+    "DiagonalCrosswalkYongeDundas.webm" by Raysonho @ Open Grid Scheduler / Grid Engine
+    via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm).
+    License: CC0 1.0 Universal (LICENSES/CC0-1.0.txt).
+    Modifications: trimmed to 28-56 s and re-encoded to 1080p H.264 without audio.
+
+  - samples/videos/pedestrian_area.mp4
+    "Video Codec Test pedestrian area 1080p25.y4m.webm" by Taurus Media Technik
+    (via media.xiph.org) via Wikimedia Commons
+    (https://commons.wikimedia.org/wiki/File:Video_Codec_Test_pedestrian_area_1080p25.y4m.webm).
+    License: CC0 1.0 Universal (LICENSES/CC0-1.0.txt).
+    Modifications: full 15 s clip re-encoded to 1080p H.264 without audio.
