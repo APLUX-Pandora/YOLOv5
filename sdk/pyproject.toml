@@ -7,7 +7,7 @@ name = "pandora-yolov5"
 dynamic = ["version"]
 description = "YOLOv5 object detection on Qualcomm NPUs"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "Pillow>=10", "pandora-runtime>=1.0.2,<2"]
+dependencies = ["numpy>=1.24", "Pillow>=10", "pandora-runtime>=1.2.0,<2"]
 
 [tool.setuptools]
 package-dir = {"" = "python"}
