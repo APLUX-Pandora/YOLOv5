@@ -35,17 +35,18 @@ P=(
   ! pandorayolov5infer name=inf "model=$MODEL" "precision=$PRECISION"
   ! "${Q[@]}"
   ! pandorayolov5post name=post "class-id=$CLASS_ID" post-messages=true
-  "${COMPOSER_ARR[@]}" name=mix background=0 ${COMPOSER_OPTS_ARR[@]+"${COMPOSER_OPTS_ARR[@]}"}
+  "${COMPOSER_ARR[@]}" name=mix "background=$COMPOSER_BG" ${COMPOSER_OPTS_ARR[@]+"${COMPOSER_OPTS_ARR[@]}"}
 )
 i=0
 for url in "$@"; do
-  P+=("sink_$i::position=<$(( (i%2)*960 )),$(( (i/2)*540 ))>" "sink_$i::dimensions=<960,540>")
+  read -r -a _PAD_OPTS <<< "$(composer_pad_opts "$i" "$(( (i%2)*960 ))" "$(( (i/2)*540 ))" 960 540)"
+  P+=("${_PAD_OPTS[@]}")
   i=$((i+1))
 done
 P+=(
   ! "${HW_CAPS},width=1920,height=1080"
   ! "${Q[@]}"
-  ! "${H264_ENC_ARR[@]}" control-rate=constant target-bitrate=6000000
+  ! "${H264_ENC_ARR[@]}" $(h264_enc_opts 6000000)
   ! h264parse
   ! rtspclientsink "location=$OUT_URL" protocols=tcp
 )

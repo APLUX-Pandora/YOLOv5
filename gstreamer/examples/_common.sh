@@ -58,3 +58,42 @@ board_ip() {
   local ip; ip=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
   echo "${ip:-$(hostname -I 2> /dev/null | awk '{print $1}')}"
 }
+
+# Encoder options for RTSP streaming (adds periodic IDR frames on the QTI stack).
+h264_enc_rtsp_opts() {
+  local opts
+  opts=$(h264_enc_opts "${1:-4000000}")
+  if [ "${BOARD_STACK:-}" = "qti" ] && [ -n "$opts" ]; then
+    printf '%s idr-interval=30' "$opts"
+  else
+    printf '%s' "$opts"
+  fi
+}
+
+# Serve an RTSP mount via gst-rtsp-server CLI if available, or python3-gi GstRtspServer on mainline Ubuntu.
+serve_rtsp() {
+  local port="$1" mount="$2" launch="$3"
+  if command -v gst-rtsp-server >/dev/null 2>&1; then
+    exec gst-rtsp-server -a 0.0.0.0 -p "$port" -m "$mount" "$launch"
+  fi
+  exec /usr/bin/python3 - "$port" "$mount" "$launch" <<'RTSP_PY'
+import signal, sys, gi
+gi.require_version("Gst", "1.0")
+gi.require_version("GstRtspServer", "1.0")
+from gi.repository import GLib, Gst, GstRtspServer
+Gst.init(None)
+port, mount, launch = sys.argv[1], sys.argv[2], sys.argv[3]
+server = GstRtspServer.RTSPServer()
+server.set_address("0.0.0.0")
+server.set_service(port)
+factory = GstRtspServer.RTSPMediaFactory()
+factory.set_launch(launch)
+factory.set_shared(True)
+server.get_mount_points().add_factory(mount, factory)
+server.attach(None)
+loop = GLib.MainLoop()
+signal.signal(signal.SIGINT, lambda *_: loop.quit())
+signal.signal(signal.SIGTERM, lambda *_: loop.quit())
+loop.run()
+RTSP_PY
+}

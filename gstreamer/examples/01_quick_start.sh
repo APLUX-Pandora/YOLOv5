@@ -3,7 +3,7 @@
 # One straight-line three-element serial pipeline, served as an RTSP stream by the board:
 #   video file (looped) -> hardware decoder (NV12 GBM) -> queue -> pandorayolov5preproc (Adreno EGL)
 #     -> queue -> pandorayolov5infer (QNN NPU) -> queue -> pandorayolov5post -> pandoraoverlay -> encoder -> RTSP
-#   Hardware-decoded NV12 ($HW_CAPS) feeds pandorayolov5preproc directly for Adreno EGL zero-copy preprocessing
+#   Hardware-decoded NV12 ($HW_CAPS) feeds pandorayolov5preproc directly for unified EGL zero-copy preprocessing (QTI Adreno / Mesa Freedreno)
 #   (with automatic CPU NEON fallback on non-GBM/system memory); do not insert videoconvert to RGB.
 #   usage:  gstreamer/examples/01_quick_start.sh [INPUT.mp4=samples/videos/pedestrian_area.mp4]
 #   watch:  open rtsp://<board-ip>:8554/detect in VLC (Media > Open Network Stream) or with
@@ -22,7 +22,7 @@ PIPELINE="$SRC ! $H264_DEC ! $HW_CAPS \
   ! queue ! pandorayolov5preproc backend=$BACKEND interval=$INTERVAL \
   ! queue ! pandorayolov5infer model=\"$MODEL\" precision=$PRECISION \
   ! queue ! pandorayolov5post class-id=$CLASS_ID ! $OVERLAY \
-  ! $H264_ENC control-rate=constant target-bitrate=4000000 idr-interval=30 ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=1"
+  ! $H264_ENC $(h264_enc_rtsp_opts 4000000) ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=1"
 PREFLIGHT_LOG=$(mktemp)
 if ! gst-launch-1.0 -q videotestsrc num-buffers=1 ! video/x-raw,format=NV12,width=640,height=480 \
     ! queue ! pandorayolov5preproc backend="$BACKEND" \
@@ -36,4 +36,4 @@ if ! gst-launch-1.0 -q videotestsrc num-buffers=1 ! video/x-raw,format=NV12,widt
 fi
 rm -f "$PREFLIGHT_LOG"
 echo "Serving rtsp://$(board_ip):$PORT/detect (on the board itself: rtsp://127.0.0.1:$PORT/detect); Ctrl-C stops"
-exec gst-rtsp-server -a 0.0.0.0 -p "$PORT" -m /detect "( $PIPELINE )"
+serve_rtsp "$PORT" /detect "( $PIPELINE )"

@@ -1,28 +1,33 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const colors = ['#2ecc71', '#3498db', '#e74c3c', '#f1c40f', '#9b59b6', '#1abc9c'];
-let info = null, items = [], running = false, current = null;   // item: {name, url, sample?, file?}
+let info = null, selected = null, running = false, current = null;   // selected: {name, url, sample?, file?}
 
 function setStatus(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
 function refresh() {
-  $('detect').disabled = running || !info || items.length !== 1;
-  $('clear').disabled = running || items.length === 0;
+  $('detect').disabled = running || !info || !selected;
+  $('clear').disabled = running || !selected;
   $('model').disabled = $('precision').disabled = running || !current;
-  $('input-placeholder').hidden = items.length > 0;
-  $('input-title').textContent = items.length ? items[0].name : 'Choose an image';
+  $('input-placeholder').hidden = Boolean(selected);
+  $('input-title').textContent = selected ? selected.name : 'Choose an image';
   $('inputs').className = 'thumbs';
-  $('inputs').replaceChildren(...items.map(item => { const img = new Image(); img.src = item.url; img.alt = item.name; return img; }));
-  for (const chip of document.querySelectorAll('.sample')) chip.classList.toggle('selected', items.some(i => i.sample === chip.dataset.name));
+  if (selected) {
+    const img = new Image(); img.src = selected.url; img.alt = selected.name;
+    $('inputs').replaceChildren(img);
+  } else {
+    $('inputs').replaceChildren();
+  }
+  for (const chip of document.querySelectorAll('.sample')) chip.classList.toggle('selected', selected?.sample === chip.dataset.name);
 }
-function add(item) {
-  items = [item];
+function selectImage(next) {
+  selected = next;
   clearResults(); refresh();
 }
 function clearResults() {
   $('results').replaceChildren(); $('result-placeholder').hidden = false; $('summary').textContent = 'Ready when you are';
   for (const id of ['m-objects', 'm-time']) $(id).textContent = '—';
 }
-function render(item, result) {
+function render(imageItem, result) {
   const figure = document.createElement('figure');
   const canvas = document.createElement('canvas');
   const image = new Image();
@@ -40,11 +45,11 @@ function render(item, result) {
       g.fillStyle = '#fff'; g.fillText(text, x1 + 4, Math.max(h - 4, y1 - 4));
     }
   };
-  image.src = item.url;
+  image.src = imageItem.url;
   const caption = document.createElement('figcaption');
   const counts = {};
   for (const o of result.objects) counts[o.label] = (counts[o.label] || 0) + 1;
-  caption.textContent = `${item.name} · ${result.objects.length} objects` +
+  caption.textContent = `${imageItem.name} · ${result.objects.length} objects` +
     (result.objects.length ? ` · ${Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${v} ${k}`).join(', ')}` : '');
   figure.append(canvas, caption);
   return figure;
@@ -52,8 +57,8 @@ function render(item, result) {
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 function label(name) { return name.replace(/^yolov5/, 'YOLOv5'); }
 function showLoading(title, note) { $('loading-title').textContent = title; $('loading-note').textContent = note; $('loading').hidden = false; }
-function options(select, values, selected, text = v => v) {
-  select.replaceChildren(...values.map(v => new Option(text(v), v, v === selected, v === selected)));
+function options(select, values, selectedVal, text = v => v) {
+  select.replaceChildren(...values.map(v => new Option(text(v), v, v === selectedVal, v === selectedVal)));
 }
 function showModel(model) {
   current = model;
@@ -81,20 +86,22 @@ async function switchModel(name, precision) {
   finally { running = false; $('loading').hidden = true; document.body.classList.remove('busy'); refresh(); }
 }
 async function detect() {
+  if (!selected) return;
   running = true; refresh(); $('progress').hidden = false; document.body.classList.add('busy');
   setStatus('Detecting…');
   const form = new FormData();
   form.append('score_threshold', $('score').value);
   form.append('persons_only', $('persons-only').checked ? 'true' : 'false');
-  for (const item of items) item.sample ? form.append('sample', item.sample) : form.append('image', item.file);
+  if (selected.sample) form.append('sample', selected.sample);
+  else form.append('image', selected.file);
   try {
     const response = await fetch('/api/detect', {method: 'POST', body: form});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     $('results').className = 'results';
-    $('results').replaceChildren(...data.results.map((r, i) => render(items[i], r)));
+    $('results').replaceChildren(render(selected, data.result));
     $('result-placeholder').hidden = true;
-    const objects = data.results.reduce((n, r) => n + r.objects.length, 0);
+    const objects = data.result.objects.length;
     $('m-objects').textContent = objects;
     $('m-time').textContent = `${data.npu_ms.toFixed(1)} ms`;
     $('summary').textContent = `${objects} objects · Inference ${data.npu_ms.toFixed(1)} ms · End-to-end ${data.elapsed_ms.toFixed(1)} ms`;
@@ -105,8 +112,8 @@ async function detect() {
 }
 async function init() {
   $('score').oninput = () => { $('score-value').textContent = Number($('score').value).toFixed(2); };
-  $('upload').onchange = () => { for (const file of $('upload').files) add({name: file.name, url: URL.createObjectURL(file), file}); $('upload').value = ''; };
-  $('clear').onclick = () => { items = []; clearResults(); refresh(); };
+  $('upload').onchange = () => { const file = $('upload').files[0]; if (file) selectImage({name: file.name, url: URL.createObjectURL(file), file}); $('upload').value = ''; };
+  $('clear').onclick = () => { selected = null; clearResults(); refresh(); };
   $('detect').onclick = detect;
   $('model').onchange = () => {
     const entry = info.models.find(m => m.name === $('model').value);
@@ -119,13 +126,13 @@ async function init() {
     $('samples').replaceChildren(...info.samples.map(name => {
       const chip = document.createElement('button'); chip.className = 'sample'; chip.dataset.name = name; chip.title = name;
       const img = new Image(); img.src = `/samples/${encodeURIComponent(name)}`; img.alt = name; chip.append(img);
-      chip.onclick = () => { if (!running) add({name, url: img.src, sample: name}); };
+      chip.onclick = () => selectImage({name, url: img.src, sample: name});
       return chip;
     }));
-    showModel(info.current); $('loading').hidden = true;
+    showModel(info.current);
     $('indicator').classList.add('ready'); $('connection').textContent = 'Ready';
-    setStatus('Pick a sample or upload a photo, then click Detect.');
-  } catch { $('loading').hidden = true; $('connection').textContent = 'Offline'; setStatus('Cannot reach the detector.', true); }
-  refresh();
+    setStatus('Pick a sample or upload an image, then click Detect.');
+  } catch { setStatus('Cannot reach the Demo. Is the server running?', true); }
+  finally { $('loading').hidden = true; refresh(); }
 }
 init();

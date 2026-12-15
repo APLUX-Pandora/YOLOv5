@@ -2,7 +2,7 @@
 # 05 Input formats: compare the three preprocessing/input paths on the same video:
 #   egl (default & recommended for hardware-decoded video):
 #     video file -> hardware decoder (GBM NV12) -> pandorayolov5preproc (backend=egl) -> infer -> post -> fakesink
-#     Zero-copy Adreno EGL 1.5 + GLES 3.2 Compute Shader directly on GBM NV12 DMA-BUF.
+#     Zero-copy EGL 1.5 + GLES 3.2 Compute Shader directly on DMA-BUF NV12 (QCS8550 GBM / IQ-series V4L2).
 #   cpu (automatic fallback on non-GBM / system memory or platforms without Adreno GPU):
 #     video file -> hardware decoder (GBM NV12) -> pandorayolov5preproc (backend=cpu) -> infer -> post -> fakesink
 #     Fused pandora-vision CPU NEON NV12 letterbox preprocessing.
@@ -52,7 +52,7 @@ run_format() {
   log=$(mktemp)
   start_ms=$(date +%s%3N)
   if [ "$mode" = "egl" ]; then
-    echo "[egl] Hardware-decoded GBM NV12 -> Adreno EGL 1.5 + GLES 3.2 Compute Shader (recommended, zero-copy)"
+    echo "[egl] Hardware-decoded DMA-BUF NV12 -> EGL 1.5 + GLES 3.2 Compute Shader (recommended, zero-copy)"
     gst-launch-1.0 -m filesrc location="$IN" ! qtdemux ! h264parse \
       ! $H264_DEC ! "$HW_CAPS" \
       ! queue ! pandorayolov5preproc backend=egl interval="$INTERVAL" \
@@ -60,7 +60,7 @@ run_format() {
       ! queue ! pandorayolov5post class-id="$CLASS_ID" post-messages=true \
       ! fakesink sync=false > "$log" 2>&1 || rc=$?
   elif [ "$mode" = "cpu" ]; then
-    echo "[cpu] Hardware-decoded GBM NV12 -> pandora-vision CPU NEON fallback (no videoconvert)"
+    echo "[cpu] Hardware-decoded NV12 -> pandora-vision CPU NEON fallback (no videoconvert)"
     gst-launch-1.0 -m filesrc location="$IN" ! qtdemux ! h264parse \
       ! $H264_DEC ! "$HW_CAPS" \
       ! queue ! pandorayolov5preproc backend=cpu interval="$INTERVAL" \

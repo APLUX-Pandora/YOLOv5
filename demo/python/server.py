@@ -192,7 +192,7 @@ def make_app(detector):
         finally:
             busy.release()
         return jsonify(elapsed_ms=round(elapsed, 1), npu_ms=round(result.inference_ms, 1), current=current,
-                       results=[_payload(result)])
+                       result=_payload(result))
 
     return app
 

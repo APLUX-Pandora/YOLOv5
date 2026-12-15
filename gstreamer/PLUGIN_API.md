@@ -1,6 +1,6 @@
 # GStreamer plugin API
 
-`gstreamer/plugins/libgstpandorayolov5.so` · elements `pandorayolov5preproc`, `pandorayolov5infer`, `pandorayolov5post` · Split three-stage YOLOv5 object detection on the Qualcomm NPU with Adreno EGL zero-copy preprocessing for single and multi-stream video pipelines.
+`gstreamer/plugins/libgstpandorayolov5.so` · elements `pandorayolov5preproc`, `pandorayolov5infer`, `pandorayolov5post` · Split three-stage YOLOv5 object detection on the Qualcomm NPU with unified `Pandora::VisionEgl` (QTI Adreno & Mesa Freedreno) zero-copy DMA-BUF NV12 preprocessing for single and multi-stream video pipelines.
 
 Back to the [GStreamer guide](README.md).
 
@@ -29,7 +29,7 @@ gst-inspect-1.0 pandoraoverlay
 
 Streams enter `pandorayolov5preproc` on request pads `sink_%u` (stream indices may be non-contiguous; requests beyond `max-batch` are refused) and exit `pandorayolov5post` on matching request pads `src_%u` with the original video buffer and attached detection metadata.
 
-`pandorayolov5preproc` negotiates the model input width and height automatically from downstream `pandorayolov5infer` caps (supporting custom input sizes with zero algorithm properties on `preproc`). On hardware-decoded `video/x-raw(memory:GBM), format=NV12`, `pandorayolov5preproc` defaults to **Adreno EGL 1.5 + GLES 3.2 Compute Shader** zero-copy DMA-BUF import with `GL_EXT_buffer_storage` persistent-mapped output, and automatically falls back to fused `pandora-vision` CPU NEON for system-memory `NV12`/`RGB`/`BGR` or platforms without an Adreno GPU. **Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5preproc`** on decoded video streams.
+`pandorayolov5preproc` negotiates the model input width and height automatically from downstream `pandorayolov5infer` caps (supporting custom input sizes with zero algorithm properties on `preproc`). On hardware-decoded DMA-BUF `NV12` (QCS8550 `video/x-raw(memory:GBM), format=NV12` or IQ-series V4L2 `GstDmabufMemory`), `pandorayolov5preproc` defaults to unified `pandora-vision` (`Pandora::VisionEgl`) **EGL 1.5 + GLES 3.2 Compute Shader** zero-copy DMA-BUF import across both QTI Adreno and mainline Mesa Freedreno (zero `LD_PRELOAD` required), and automatically falls back to fused `pandora-vision` CPU NEON for system-memory `NV12`/`RGB`/`BGR` or platforms without a hardware GPU. **Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5preproc`** on decoded video streams.
 
 Straight-line serial single-stream fragment:
 
@@ -55,13 +55,13 @@ Connect only the streams you want analyzed to `pre.sink_%u` and `post.src_%u`; u
 
 | Property | Type | Default | Range | Applies | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `backend` | enum | `auto` | `auto`, `egl`, `cpu` | at start | Preprocessing backend: `auto` uses Adreno EGL for GBM NV12 with CPU NEON fallback |
+| `backend` | enum | `auto` | `auto`, `egl`, `cpu` | at start | Preprocessing backend: `auto` uses `Pandora::VisionEgl` (QTI Adreno / Mesa Freedreno) for DMA-BUF NV12 with CPU NEON fallback |
 | `batch-timeout-ms` | uint | `40` | `1..1000` | at start | Maximum wait (ms) to gather frames across active streams into one batch |
 | `max-batch` | uint | `32` | `1..32` | at start | Maximum number of streams/frames batched together; excess `sink_%u` requests are refused |
 | `model` | string | `NULL` | path | at start | Optional fallback model directory to read input dimensions when not linked to `pandorayolov5infer` |
 | `interval` | uint | `0` | `0..1000` | live | Frames skipped between inferences per stream (`0` = every frame, `1` = every 2nd frame, `2` = every 3rd frame); skipped frames pass straight through reusing the last boxes |
 | `batches` | uint64 | `0` | `0..MAX` | read-only | Total batches emitted so far |
-| `egl-active` | boolean | `FALSE` | `TRUE` / `FALSE` | read-only | `TRUE` when Adreno EGL 1.5 + GLES 3.2 Compute Shader preprocessing is active |
+| `egl-active` | boolean | `FALSE` | `TRUE` / `FALSE` | read-only | `TRUE` when `Pandora::VisionEgl` (EGL 1.5 + GLES 3.2 Compute Shader) preprocessing is active |
 
 ### `pandorayolov5infer`
 
@@ -148,7 +148,7 @@ Shipped alongside `libgstpandorayolov5.so` in `gstreamer/plugins/libgstpandoraov
 | No valid device license | `pandorayolov5infer` refuses `NULL -> READY` and posts an authorization error on the bus |
 | Invalid `device-id` | Pandora Runtime rejects the unavailable NPU device ID at `NULL -> READY` without falling back to `0` |
 | Missing model directory or precision file | `pandorayolov5infer` refuses `NULL -> READY` with the missing path or available precisions |
-| `backend=egl` without Adreno EGL/DRM | `pandorayolov5preproc` refuses `READY -> PAUSED` with the EGL error (`backend=auto` falls back to CPU NEON) |
+| `backend=egl` without hardware EGL/DRM | `pandorayolov5preproc` refuses `READY -> PAUSED` with the EGL error (`backend=auto` falls back to CPU NEON) |
 | More than `max-batch` (32) streams | `pandorayolov5preproc` refuses additional `sink_%u` pad requests |
 
 Hardware video decoder session limits depend on the board and system image (typically up to 16 concurrent hardware decoders alongside hardware encoding on flagship SoCs). Raise the file descriptor limit (`ulimit -n 65536`) for high stream counts. See [basics/README.md](basics/README.md) for board-wide GStreamer notes.

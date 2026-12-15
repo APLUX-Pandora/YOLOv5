@@ -44,15 +44,16 @@ P=(
   ! pandorayolov5infer name=inf "model=$MODEL" "precision=$PRECISION"
   ! "${QUEUE_ARR[@]}"
   ! pandorayolov5post name=post "class-id=$CLASS_ID"
-  "${COMPOSER_ARR[@]}" name=mix background=0 ${COMPOSER_OPTS_ARR[@]+"${COMPOSER_OPTS_ARR[@]}"}
+  "${COMPOSER_ARR[@]}" name=mix "background=$COMPOSER_BG" ${COMPOSER_OPTS_ARR[@]+"${COMPOSER_OPTS_ARR[@]}"}
 )
 for i in $(seq 0 $((N-1))); do
-  P+=("sink_$i::position=<$(( (i%G)*TW )),$(( (i/G)*TH ))>" "sink_$i::dimensions=<$TW,$TH>")
+  read -r -a _PAD_OPTS <<< "$(composer_pad_opts "$i" "$(( (i%G)*TW ))" "$(( (i/G)*TH ))" "$TW" "$TH")"
+  P+=("${_PAD_OPTS[@]}")
 done
 P+=(
   ! "${HW_CAPS},width=$W,height=$H"
   ! "${QUEUE_ARR[@]}"
-  ! "${H264_ENC_ARR[@]}" control-rate=constant target-bitrate=8000000 idr-interval=30
+  ! "${H264_ENC_ARR[@]}" $(h264_enc_rtsp_opts 8000000)
   ! h264parse
   ! rtph264pay pt=96 config-interval=1
   ! udpsink host=127.0.0.1 "port=$UDP_PORT" sync=true
@@ -73,8 +74,7 @@ done
 RTP="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96"
 
 gst-launch-1.0 -e "${P[@]}" > "$LOG" 2>&1 & pipeline=$!
-gst-rtsp-server -a 0.0.0.0 -p "$PORT" -m /overview \
-  "( udpsrc port=$UDP_PORT caps=$RTP ! rtph264depay ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=1 )" \
+( serve_rtsp "$PORT" /overview "( udpsrc port=$UDP_PORT caps=$RTP ! rtph264depay ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=1 )" ) \
   > rtsp_server.log 2>&1 & server=$!
 stop() { kill -INT $pipeline 2> /dev/null; kill $server 2> /dev/null; sleep 2; kill -KILL $pipeline $server 2> /dev/null; }
 check_server() {

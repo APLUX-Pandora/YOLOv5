@@ -111,10 +111,14 @@ class Video:
     def _check(self):
         """Why the video page cannot run here, or None."""
         try:
-            probe = subprocess.run([self.python, "-c", "import gi; gi.require_version('Gst', '1.0'); "
-                                    "from gi.repository import Gst; Gst.init(None); "
-                                    "print(all(Gst.ElementFactory.find(e) for e in ('pandorayolov5preproc', 'pandorayolov5infer', 'pandorayolov5post', 'pandoraoverlay')))"],
-                                   capture_output=True, text=True, env=self._env(), timeout=30)
+            probe = subprocess.run(
+                [self.python, "-c", (
+                    "import gi; gi.require_version('Gst', '1.0'); "
+                    "from gi.repository import Gst; Gst.init(None); "
+                    "print(all(Gst.ElementFactory.find(e) for e in "
+                    "('pandorayolov5preproc', 'pandorayolov5infer', 'pandorayolov5post', 'pandoraoverlay')))"
+                )],
+                check=False, capture_output=True, text=True, env=self._env(), timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             return f"The video page needs the GStreamer Python bindings in {self.python} (package python3-gi)."
         if probe.returncode != 0:
@@ -130,7 +134,7 @@ class Video:
         """Checks an mp4 and writes its H.264 stream for looping; returns the entry or raises ValueError."""
         target = self.work / f"{uuid.uuid4().hex}.h264"
         out = subprocess.run([self.python, str(ROOT / "video_worker.py"), "--probe", str(source), str(target)],
-                             capture_output=True, text=True, env=self._env(), timeout=180)
+                             check=False, capture_output=True, text=True, env=self._env(), timeout=180)
         try:
             info = json.loads(out.stdout.strip().splitlines()[-1])
         except (IndexError, ValueError):
@@ -201,7 +205,7 @@ class Video:
         if not 0 < score <= 1:
             raise ValueError("The score threshold must be in (0, 1]")
         interval = _parse_interval(spec.get("interval"))
-        # Streams with the same model and precision share one pandorayolov5.
+        # Streams with the same model and precision share one pandorayolov5preproc/infer/post chain.
         pairs = sorted({c for c in chosen if c}, key=chosen.index)
         detectors = []
         for name, precision in pairs:

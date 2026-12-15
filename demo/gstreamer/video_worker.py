@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Video worker of the Web Demo: straight-line three-element GStreamer pipeline (pandorayolov5preproc/infer/post) for up to 16 streams, served as RTSP.
 
-The pipeline decodes every input in hardware, runs one pandorayolov5 for each model and precision in use, draws the
+The pipeline decodes every input in hardware, runs one pandorayolov5preproc/infer/post chain for each model and precision in use, draws the
 boxes, and encodes two H.264 streams in hardware. A stream without a model goes straight from its decoder to the
 outputs:
   rtsp://<device>:<rtsp-port>/overview  all streams in one grid, 1920x1080
@@ -34,7 +34,7 @@ gi.require_version("GstApp", "1.0")
 gi.require_version("GstPbutils", "1.0")
 gi.require_version("GstRtspServer", "1.0")
 gi.require_version("GstVideo", "1.0")
-from gi.repository import GLib, Gst, GstApp, GstPbutils, GstRtspServer, GstVideo  # noqa: E402,F401  (GstApp: appsink samples)
+from gi.repository import GLib, Gst, GstApp, GstPbutils, GstRtspServer, GstVideo  # noqa: F401  (GstApp: appsink samples)
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_STREAMS = 16
@@ -46,13 +46,14 @@ OVERVIEW = (1920, 1080)
 QUEUE = "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0"
 # Hardware H.264 encoder settings: constant bit rate and an IDR frame every 30 frames, so players can join
 # within about a second. These property names are those of qtic2venc on this image.
-ENCODE = "control-rate=constant idr-interval=30 target-bitrate={bitrate}"
+ENCODE_QTI = "control-rate=constant idr-interval=30 target-bitrate={bitrate}"
+ENCODE_V4L2 = "extra-controls=controls,video_bitrate={bitrate}"
 OUTPUTS = {"overview": 8_000_000, "zoom": 6_000_000}
 
 
 def board_profile():
     """Element names and options from gstreamer/basics/profile.sh, the one place they are kept."""
-    keys = ["H264_DEC", "H264_ENC", "HW_CAPS", "COMPOSER", "COMPOSER_OPTS"]
+    keys = ["BOARD_STACK", "H264_DEC", "H264_ENC", "HW_CAPS", "COMPOSER", "COMPOSER_OPTS", "COMPOSER_BG"]
     script = '. "$1"; ' + "; ".join(f'printf "%s\\n" "${k}"' for k in keys)
     out = subprocess.run(["bash", "-c", script, "_", str(ROOT / "gstreamer/basics/profile.sh")],
                          capture_output=True, text=True, check=True).stdout.split("\n")
@@ -160,7 +161,8 @@ class Worker:
         # meta:GstVideoOverlayComposition caps that qtivcomposer rejects.
         hw = p["HW_CAPS"]
         nv12 = "video/x-raw,format=NV12"
-        enc = {name: f"{p['H264_ENC']} {ENCODE.format(bitrate=rate)} ! h264parse config-interval=-1 "
+        enc_tpl = ENCODE_QTI if p["H264_ENC"] == "qtic2venc" else ENCODE_V4L2
+        enc = {name: f"{p['H264_ENC']} {enc_tpl.format(bitrate=rate)} ! h264parse config-interval=-1 "
                      f"! video/x-h264,stream-format=byte-stream,alignment=au "
                      f"! appsink name={name} sync=true max-buffers=4 drop=false emit-signals=true"
                for name, rate in OUTPUTS.items()}
@@ -168,9 +170,14 @@ class Worker:
                  f"! pandorayolov5infer name=inf{k} model=\"{d['model']}\" precision={d['precision']} ! {QUEUE} "
                  f"! pandorayolov5post name=post{k} class-id={d['class_id']} score-threshold={c['score_threshold']} post-messages=true"
                  for k, d in enumerate(self.detectors)]
-        parts += [f"{p['COMPOSER']} name=mix background=0 {p['COMPOSER_OPTS']} " + " ".join(
-                     f"sink_{i}::position=<{(i % g) * tw},{(i // g) * th}> sink_{i}::dimensions=<{tw},{th}>"
-                     for i in range(self.n))
+        pad_fmt = (
+            (lambda i: f"sink_{i}::position=<{(i % g) * tw},{(i // g) * th}> sink_{i}::dimensions=<{tw},{th}>")
+            if p["COMPOSER"] == "qtivcomposer"
+            else (lambda i: f"sink_{i}::xpos={(i % g) * tw} sink_{i}::ypos={(i // g) * th} sink_{i}::width={tw} sink_{i}::height={th}")
+        )
+        bg = p.get("COMPOSER_BG") or "0"
+        parts += [f"{p['COMPOSER']} name=mix background={bg} {p['COMPOSER_OPTS']} " + " ".join(
+                     pad_fmt(i) for i in range(self.n))
                  + f" ! {hw},width={OVERVIEW[0]},height={OVERVIEW[1]} ! {QUEUE} ! {enc['overview']}",
                  # The zoom picks one stream; a second hardware encoder encodes it.
                  # The hardware encoder stalls when its input caps change mid-stream, as when the zoom
@@ -178,8 +185,8 @@ class Worker:
                  # stream; the frames and their timestamps are untouched. No queue before the encoder: the
                  # hardware decoders reuse their few output buffers, and a frame held too long on this
                  # branch is overwritten by a later one (the zoom then jumps back and forth).
-                 f"input-selector name=sel sync-streams=false ! capssetter caps=video/x-raw,framerate=30/1 "
-                 f"! {enc['zoom']}"]
+                 (f"input-selector name=sel sync-streams=false ! capssetter caps=video/x-raw,framerate=30/1 "
+                  f"! {enc['zoom']}")]
         for i, item in enumerate(self.inputs):
             if item["kind"] == "file":
                 src = (f'multifilesrc name=src{i} loop=true '
@@ -298,9 +305,9 @@ class Worker:
             self.error = self.describe_error(msg)
             self.state = "error"
             GLib.idle_add(self._stop)
-        elif msg.type == Gst.MessageType.STATE_CHANGED and msg.src is self.pipeline:
-            if msg.parse_state_changed()[1] == Gst.State.PLAYING:
-                self.state = "playing"
+        elif (msg.type == Gst.MessageType.STATE_CHANGED and msg.src is self.pipeline
+              and msg.parse_state_changed()[1] == Gst.State.PLAYING):
+            self.state = "playing"
 
     def describe_error(self, msg):
         err, _ = msg.parse_error()

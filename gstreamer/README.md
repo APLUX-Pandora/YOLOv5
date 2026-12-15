@@ -10,7 +10,7 @@ Decode a video file, detect persons on the NPU, encode the result and serve it a
 
 ```text
 video file ─► hardware decoder ─► pandorayolov5preproc ─► pandorayolov5infer ─► pandorayolov5post ─► pandoraoverlay ─► hardware encoder ─► RTSP stream
-               NV12 (GBM)          Adreno EGL / CPU        QNN NPU batch         decode & ROI meta    draw boxes
+               NV12 (DMA-BUF)      EGL / CPU NEON        QNN NPU batch         decode & ROI meta    draw boxes
 ```
 
 On the board, from the Demo root, after [Install](../README.md#1-install) and [Get the model](../README.md#2-get-the-model):
@@ -41,7 +41,7 @@ This is the pipeline in `01_quick_start.sh`. `gst-rtsp-server` runs it when a pl
 ```text
 multifilesrc loop=true ! h264parse ! identity sync=true   # loop the video in real time
   ! $H264_DEC ! $HW_CAPS                                  # hardware decode straight to GBM NV12 (do not convert to RGB)
-  ! queue ! pandorayolov5preproc                          # Adreno EGL zero-copy letterbox preprocessing
+  ! queue ! pandorayolov5preproc                          # unified EGL zero-copy letterbox preprocessing (Adreno / Mesa Freedreno)
   ! queue ! pandorayolov5infer model=models/yolov5s precision=w8a8  # batched QNN NPU inference
   ! queue ! pandorayolov5post class-id=0                  # stateless decode, NMS, and ROI metadata attachment
   ! pandoraoverlay                                        # draw bounding boxes on NV12
@@ -56,7 +56,7 @@ To add YOLOv5 detection to a pipeline of your own, insert `queue ! pandorayolov5
 | --- | --- | --- | --- |
 | `model` / `precision` | `pandorayolov5infer` | — / `w8a8` | Model directory (`models/yolov5s`, etc.) and precision (`w8a8`, `w8a16`, `fp16`) |
 | `interval` | `pandorayolov5preproc` | `0` | Frames skipped between inferences (`0` = every frame, `1` = every 2nd frame); live-adjustable |
-| `backend` | `pandorayolov5preproc` | `auto` | `auto` (Adreno EGL for GBM NV12 + CPU NEON fallback), `egl`, or `cpu` |
+| `backend` | `pandorayolov5preproc` | `auto` | `auto` (EGL for DMA-BUF NV12 on QTI Adreno / Mesa Freedreno + CPU NEON fallback), `egl`, or `cpu` |
 | `class-id` | `pandorayolov5post` | `-1` (`0` in examples) | Single class index (`0` = person) or `-1` for all [classes](PLUGIN_API.md#classes) |
 | `score-threshold` | `pandorayolov5post` | `0.25` | Minimum detection confidence score (`0.01..1.0`); live-adjustable |
 
@@ -75,7 +75,7 @@ Advanced uses. Run them on the board from the Demo root, after `source gstreamer
 | [02 Many streams](#02-many-streams) | Decode `N` videos, batch all analyzed streams through one 3-element chain, compose a grid, and serve RTSP; [demo/gstreamer/](../demo/README.md) runs the same pipeline with a web control panel |
 | [03 Detect RTSP](#03-detect-rtsp) | Pull 1–4 live RTSP cameras with leaky low-latency queues, detect, and push a 2×2 RTSP stream |
 | [04 Read the results](#04-read-the-results) | Read `GstVideoRegionOfInterestMeta` boxes in your own Python or C code |
-| [05 Input formats](#05-input-formats) | Compare GBM NV12 Adreno EGL, GBM NV12 CPU NEON, and software RGB paths on the same video |
+| [05 Input formats](#05-input-formats) | Compare DMA-BUF NV12 EGL (`Pandora::VisionEgl`), NV12 CPU NEON, and software RGB paths on the same video |
 
 ### 02 Many streams
 
@@ -129,7 +129,7 @@ Compares all three input/preprocessing paths on the same sample video (`FORMAT=e
 gstreamer/examples/05_input_formats.sh
 ```
 
-It runs the hardware-decoded GBM `NV12` Adreno EGL path (recommended, zero-copy), the hardware-decoded GBM `NV12` CPU NEON fallback path, and the software `RGB` input path (for OpenCV / `appsrc` RGB sources), printing the frame count and elapsed time for each.
+It runs the hardware-decoded DMA-BUF `NV12` EGL path (recommended, zero-copy across QCS8550 QTI Adreno and IQ-series Mesa Freedreno), the hardware-decoded `NV12` CPU NEON fallback path, and the software `RGB` input path (for OpenCV / `appsrc` RGB sources), printing the frame count and elapsed time for each.
 
 Keep hardware-decoded `NV12` connected directly into `pandorayolov5preproc`; avoid inserting `videoconvert` to `RGB`, which adds significant CPU overhead.
 
