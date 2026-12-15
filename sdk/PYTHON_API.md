@@ -133,3 +133,5 @@ finally:
 ## Advanced
 
 Batches run all images in one QNN execution (the batch multiplier on the batch-1 graph); pre-processing runs in parallel on the Runtime CPUs. Hardware settings are on the [Runtime](RUNTIME_API.md) page. See the [examples](../examples/README.md).
+
+> **Note on large image paths**: Passing a file path temporarily adjusts Pillow's `Image.MAX_IMAGE_PIXELS` under a module lock to permit valid images up to `16384 x 16384` without `DecompressionBombWarning`, then restores the previous limit.

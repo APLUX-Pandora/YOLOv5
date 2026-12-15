@@ -66,8 +66,8 @@ def labels_from(path):
         except ImportError as exc:
             fail(
                 f"reading labels from {path} failed ({exc}); "
-                "run in the YOLOv5 training environment, or install the YOLOv5 repository's "
-                "requirements.txt and add its source directory to PYTHONPATH, "
+                "add the YOLOv5 repository's source directory to PYTHONPATH (in your YOLOv5 "
+                "training environment or after installing its requirements.txt), "
                 "or pass a labels.txt instead (one class name per line)"
             )
         model = checkpoint.get("ema") or checkpoint.get("model") if isinstance(checkpoint, dict) else checkpoint
@@ -139,8 +139,8 @@ def main():
             fail(f"unknown SoC {info.get('htp_socs_type')!r} in qnn_model_info.json")
         if soc == "qcs6490" and precision == "fp16":
             fail("QCS6490 does not support fp16")
-        (input_name, input_shape), = info["inputDimensions"].items()
-        (output_name, output_shape), = info["outputDimensions"].items()
+        (_, input_shape), = info["inputDimensions"].items()
+        (_, output_shape), = info["outputDimensions"].items()
         if len(input_shape) != 4 or input_shape[0] != 1 or input_shape[3] != 3:
             fail(f"unexpected input shape {input_shape}; expected [1, height, width, 3]")
         if input_shape[1] % 32 or input_shape[2] % 32:

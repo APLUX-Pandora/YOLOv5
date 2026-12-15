@@ -22,6 +22,9 @@ The SDK uses CPU 3, 4, 5 (`0x38`) by default on six-core QCS8550 devices.
 | Option | Values |
 | --- | --- |
 | `CpuOptions.affinity` | `"default"`, or a nonempty list of CPU IDs such as `[1, 2, 3]`. The CPUs must exist, be online and be allowed for the process. |
+| `CpuOptions.audio_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host audio preprocessing. |
+| `CpuOptions.video_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host video preprocessing. |
+| `CpuOptions.vision_affinity` | Optional (`None` or `"default"` inherits `affinity`), or a nonempty list of CPU IDs for host vision/image preprocessing. |
 | `QnnOptions.performance_mode` | One of the performance modes below. |
 | `QnnOptions.priority` | `"low"`, `"normal"`, `"normal_high"` or `"high"`. |
 | `QnnOptions.device_id` | An NPU device ID available on the target, for example `1` for the second NPU on QCS9075. |
@@ -39,7 +42,7 @@ Invalid types or values raise an error when the Runtime is created. Unsupported 
 
 The modes are listed from highest performance to lowest power. The SDK applies the RPC settings recommended by QNN for each mode; they are not user options.
 
-For this model, `"balanced"` and the lower modes turn RPC polling off, which saves host CPU (about 5% of the CPU in the 16-stream GStreamer example) at a small cost in NPU latency.
+For this model, `"balanced"` and the lower modes turn RPC polling off, which saves host CPU (a small fraction of CPU capacity in multi-stream GStreamer pipelines) at a small cost in NPU latency.
 
 ## Supported by this SDK
 
@@ -71,6 +74,9 @@ with Runtime(cpu=CpuOptions(affinity=[1, 2, 3]),
 | `soc_id` | Detected SoC ID, or `None` |
 | `cpu_affinity` | Requested affinity |
 | `cpu_mask` | Submitted CPU mask, such as `"0xe0"` |
+| `audio_cpu_affinity`, `audio_cpu_mask` | Audio preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
+| `video_cpu_affinity`, `video_cpu_mask` | Video preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
+| `vision_cpu_affinity`, `vision_cpu_mask` | Vision/image preprocessing affinity and resolved CPU mask (equals `cpu_mask` when `"default"`) |
 | `performance_mode`, `priority`, `device_id` | Submitted QNN settings |
 | `rpc_control_latency_us`, `rpc_polling_time_us` | Submitted RPC settings |
 

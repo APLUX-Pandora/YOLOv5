@@ -32,6 +32,6 @@ with ObjectDetectionModel.from_pretrained(args.model, precision=args.precision) 
 noun = "persons" if class_id is not None else "objects"
 for path, detections in zip(PATHS, batch):
     print(f"{path.name:<20} {len(detections):3d} {noun}")
-same = all(len(a) == len(b) and (a.boxes == b.boxes).all() for a, b in zip(batch, single))
+same = all(len(a) == len(b) and (a.boxes == b.boxes).all() and (a.scores == b.scores).all() and (a.class_ids == b.class_ids).all() for a, b in zip(batch, single))
 print(f"detect_batch: {batch_ms:.1f} ms for {len(images)} images; one call per image: {single_ms:.1f} ms")
 print(f"Batch and per-image results identical: {same}")

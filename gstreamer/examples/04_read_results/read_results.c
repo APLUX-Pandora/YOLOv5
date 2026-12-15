@@ -1,14 +1,13 @@
-/* 04 Read the boxes of pandorayolov5 in your own C code.
+/* 04 Read the boxes of pandorayolov5preproc/infer/post in your own C code.
  *
- * Builds the pipeline of 01 without the encoder (hardware-decoded NV12 straight into pandorayolov5
- * for the fused NV12 NEON fast path, without videoconvert to RGB), and reads the boxes attached to every frame
- * (GstVideoRegionOfInterestMeta with an ObjectDetection parameter) in a pad probe. Put your own logic where
- * the boxes are printed.
- *   adds to basics 10:  pandorayolov5 in the pipeline, and the label, confidence and box of each region
+ * Builds the straight-line three-element serial pipeline of 01 without the encoder (hardware-decoded NV12 GBM
+ * straight into pandorayolov5preproc for Adreno EGL zero-copy preprocessing, without videoconvert to RGB),
+ * and reads the boxes attached to every frame (GstVideoRegionOfInterestMeta with an ObjectDetection parameter)
+ * in a pad probe. Put your own logic where the boxes are printed.
+ *   adds to basics 10:  pandorayolov5preproc -> pandorayolov5infer -> pandorayolov5post in the pipeline
  *   build:  gstreamer/examples/04_read_results/build.sh
  *   usage:  gstreamer/examples/04_read_results/read_results [INPUT.mp4=samples/videos/pedestrian_area.mp4]
- *           (without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01)
- *   env:    MODEL, PRECISION, CLASS_ID (as in 01)
+ *   env:    MODEL, PRECISION, CLASS_ID, INTERVAL, BACKEND (as in 01)
  *   you should see, once a second:  frame 30: 10 persons
  *                                     person 73% at 1032,508 38x94
  */
@@ -22,6 +21,7 @@
 static GMainLoop *loop;
 static GstElement *pipeline;
 static guint64 frames;
+static int had_error;
 static const char *what = "persons";
 
 /* Runs on the streaming thread for every frame; keep it short. */
@@ -52,6 +52,7 @@ static gboolean on_message(GstBus *bus, GstMessage *message, gpointer data) {
         gst_message_parse_error(message, &error, NULL);
         fprintf(stderr, "error: %s\n", error->message);
         g_clear_error(&error);
+        had_error = 1;
         g_main_loop_quit(loop);
     } else if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS) {
         printf("end of stream after %" G_GUINT64_FORMAT " frames\n", frames);
@@ -60,13 +61,12 @@ static gboolean on_message(GstBus *bus, GstMessage *message, gpointer data) {
     return TRUE;
 }
 
-static gboolean on_interrupt(gpointer data) {  /* Ctrl-C: end the stream cleanly */
+static gboolean on_interrupt(gpointer data) {
     (void)data;
     gst_element_send_event(pipeline, gst_event_new_eos());
     return TRUE;
 }
 
-/* Runs a shell command and returns its standard output; used for the board profile and the sample video. */
 static gchar *shell(const gchar *command) {
     gchar *out = NULL;
     gint status = 0;
@@ -80,21 +80,18 @@ static gchar *shell(const gchar *command) {
 
 int main(int argc, char **argv) {
     gst_init(&argc, &argv);
-    GstElementFactory *factory = gst_element_factory_find("pandorayolov5");
-    if (!factory) {
-        fprintf(stderr, "pandorayolov5 cannot be loaded; run first: source gstreamer/setup_env.sh\n");
-        return 1;
+    const char *required[] = {"pandorayolov5preproc", "pandorayolov5infer", "pandorayolov5post"};
+    for (size_t i = 0; i < 3; ++i) {
+        GstElementFactory *factory = gst_element_factory_find(required[i]);
+        if (!factory) {
+            fprintf(stderr, "%s cannot be loaded; run first: source gstreamer/setup_env.sh\n", required[i]);
+            return 1;
+        }
+        gst_object_unref(factory);
     }
-    gst_object_unref(factory);
     gchar *here = g_path_get_dirname(argv[0]);
     gchar *examples = g_build_filename(here, "..", NULL);
     const char *source = argc > 1 ? argv[1] : "samples/videos/pedestrian_area.mp4";
-    if (argc < 2) {
-        gchar *cmd = g_strdup_printf("'%s/_street_sample.sh' '%s'", examples, source);
-        g_free(shell(cmd));
-        g_free(cmd);
-    }
-    /* The decoder name and caps come from basics/profile.sh, the one place the board's element names live. */
     gchar *cmd = g_strdup_printf(". '%s/../basics/profile.sh'; printf '%%s ! %%s' \"$H264_DEC\" \"$HW_CAPS\"", examples);
     gchar *decoder = shell(cmd);
     g_free(cmd);
@@ -102,11 +99,16 @@ int main(int argc, char **argv) {
     const char *model = getenv("MODEL") ? getenv("MODEL") : default_model;
     const char *class_id = getenv("CLASS_ID") ? getenv("CLASS_ID") : "0";
     const char *precision = getenv("PRECISION") && *getenv("PRECISION") ? getenv("PRECISION") : "w8a8";
+    const char *interval = getenv("INTERVAL") && *getenv("INTERVAL") ? getenv("INTERVAL") : "0";
+    const char *backend = getenv("BACKEND") && *getenv("BACKEND") ? getenv("BACKEND") : "auto";
     if (strcmp(class_id, "0") != 0) what = "objects";
 
     gchar *description = g_strdup_printf(
-        "filesrc location=\"%s\" ! qtdemux ! h264parse ! %s ! pandorayolov5 model=\"%s\" precision=%s class-id=%s ! fakesink name=sink",
-        source, decoder, model, precision, class_id);
+        "filesrc location=\"%s\" ! qtdemux ! h264parse ! %s "
+        "! queue ! pandorayolov5preproc backend=%s interval=%s "
+        "! queue ! pandorayolov5infer model=\"%s\" precision=%s "
+        "! queue ! pandorayolov5post class-id=%s ! fakesink name=sink",
+        source, decoder, backend, interval, model, precision, class_id);
     GError *error = NULL;
     pipeline = gst_parse_launch(description, &error);
     if (!pipeline || error) {
@@ -139,5 +141,5 @@ int main(int argc, char **argv) {
     g_free(default_model);
     g_free(examples);
     g_free(here);
-    return 0;
+    return had_error ? 1 : 0;
 }

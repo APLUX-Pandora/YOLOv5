@@ -32,15 +32,15 @@
     </section>
 
     <div class="action-row"><div id="status" role="status" aria-live="polite">Loading…</div>
-      <div class="buttons"><label class="fps-control">Analysis FPS <select id="analysis-fps"><option value="120" selected>Full</option><option value="15">15</option><option value="10">10</option><option value="5">5</option><option value="1">1</option></select></label><label class="check"><input id="persons-only" type="checkbox" checked> Persons only</label><label class="slider">Score ≥ <input id="score" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="score-value">0.25</span></label>
+      <div class="buttons"><label class="fps-control">Interval <select id="interval"><option value="0" selected>0 (Every frame)</option><option value="1">1 (Every 2nd)</option><option value="2">2 (Every 3rd)</option></select></label><label class="check"><input id="persons-only" type="checkbox" checked> Persons only</label><label class="slider">Score ≥ <input id="score" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="score-value">0.25</span></label>
         <button id="start" class="button primary" disabled>Start <span aria-hidden="true">▶</span></button><button id="stop" class="button secondary" hidden>Stop</button></div></div>
 
     <div class="workspace live">
       <div id="loading" class="loading" role="status" aria-live="polite" hidden><span class="loading-ring" aria-hidden="true"></span><strong id="loading-title">Initializing</strong><span id="loading-note">Loading the models onto the NPU…</span></div>
       <section class="pane" aria-label="Streams">
-        <div class="pane-header"><div><label>Streams</label><strong id="grid-title">Click a stream to show it on Zoom</strong></div><span class="output-tag">MODEL · FPS · ANALYSES</span></div>
+        <div class="pane-header"><div><label>Streams</label><strong id="grid-title">Click a stream to show it on Zoom</strong></div><span class="output-tag">MODEL · SYNCED FPS</span></div>
         <div class="grid-wrap"><div id="grid-placeholder" class="placeholder"><span class="placeholder-icon" aria-hidden="true">▦</span><p>The streams appear here while a session runs.</p><span>Each tile shows the stream's model, decoded frame rate and analyses per second.</span></div><div id="grid" class="stream-grid"></div></div>
-        <div class="pane-footer"><span id="video-summary">—</span><span class="legend">Decoded fps · analyses per second</span></div>
+        <div class="pane-footer"><span id="video-summary">—</span><span class="legend">Serial synced fps per stream</span></div>
       </section>
       <section class="pane result-pane" aria-label="Device load">
         <div class="pane-header"><div><label>Device</label><strong>CPU and memory</strong></div><span class="output-tag">LAST 60 S</span></div>
@@ -53,7 +53,7 @@
       </section>
     </div>
 
-    <div class="metrics" aria-label="Pipeline statistics"><div><span>STREAMS</span><strong id="m-streams">—</strong></div><div><span>DECODED FPS (ALL)</span><strong id="m-decoded">—</strong></div><div><span>ANALYSES / S PER STREAM</span><strong id="m-analyses">—</strong></div><div><span>INFERENCES / S (ALL)</span><strong id="m-inferences">—</strong></div><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div class="metric-note">Decoding, detection, drawing and encoding all run on the device; the page only receives these numbers.</div></div>
+    <div class="metrics" aria-label="Pipeline statistics"><div><span>STREAMS</span><strong id="m-streams">—</strong></div><div><span>DECODED FPS (ALL)</span><strong id="m-decoded">—</strong></div><div><span>SYNCED FPS / STREAM</span><strong id="m-analyses">—</strong></div><div><span>INFERENCES / S (ALL)</span><strong id="m-inferences">—</strong></div><div><span>OBJECTS</span><strong id="m-objects">—</strong></div><div class="metric-note">Decoding, detection, drawing and encoding all run on the device; the page only receives these numbers.</div></div>
 
     <section class="pane inputs-pane" aria-label="Inputs">
       <div class="pane-header"><div><label>Inputs</label><strong id="inputs-title">Up to 16 streams</strong></div>

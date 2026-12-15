@@ -95,7 +95,7 @@ The model folder sets the size, `precision` sets the precision:
 
 ## 5. GStreamer
 
-`pandorayolov5` adds detection to video pipelines built from the board's hardware elements. Decode a video, detect the persons, encode the result and watch it as an RTSP stream:
+`pandorayolov5preproc`, `pandorayolov5infer`, and `pandorayolov5post` add three-stage pipelined detection to video pipelines built from the board's hardware elements. Decode a video, detect the persons, encode the result and watch it as an RTSP stream:
 
 ```bash
 source gstreamer/setup_env.sh
@@ -110,7 +110,7 @@ To set the model and precision explicitly (or switch to another downloaded model
 MODEL=models/yolov5s PRECISION=w8a8 gstreamer/examples/01_quick_start.sh
 ```
 
-In your own pipeline, set both on the element: `pandorayolov5 model=models/yolov5s precision=w8a8`.
+In your own pipeline, insert `queue ! pandorayolov5preproc ! queue ! pandorayolov5infer model=models/yolov5s precision=w8a8 ! queue ! pandorayolov5post` after the hardware decoder.
 
 ## Documentation
 
@@ -119,7 +119,7 @@ In your own pipeline, set both on the element: `pandorayolov5 model=models/yolov
 - [Python API](sdk/PYTHON_API.md): every public class, method and parameter
 - [Runtime options](sdk/RUNTIME_API.md): device, performance mode and CPU affinity settings
 - [C ABI](docs/C_ABI.md): native integration
-- [GStreamer guide](gstreamer/README.md): `pandorayolov5` and `pandoraoverlay` in official Qualcomm pipelines and [basics](gstreamer/basics/README.md)
+- [GStreamer guide](gstreamer/README.md): `pandorayolov5preproc`/`pandorayolov5infer`/`pandorayolov5post` and `pandoraoverlay` in official Qualcomm pipelines and [basics](gstreamer/basics/README.md)
 - [GStreamer plugin API](gstreamer/PLUGIN_API.md): element properties, capabilities, metadata and reading results
 - [Examples](examples/README.md): runnable Python examples
 

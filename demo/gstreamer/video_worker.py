@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Video worker of the Web Demo: one GStreamer pipeline with pandorayolov5 for up to 16 streams, served as RTSP.
+"""Video worker of the Web Demo: straight-line three-element GStreamer pipeline (pandorayolov5preproc/infer/post) for up to 16 streams, served as RTSP.
 
 The pipeline decodes every input in hardware, runs one pandorayolov5 for each model and precision in use, draws the
 boxes, and encodes two H.264 streams in hardware. A stream without a model goes straight from its decoder to the
@@ -10,14 +10,13 @@ demo/gstreamer/server.py starts it with the system Python, which has the GStream
 virtual environment does not. Control and statistics are served on 127.0.0.1 only, for the server to relay:
   GET /stats          JSON: state, per-stream frames, analyses and objects, output frames and bytes, CPU, memory, pipeline
   POST /select?i=N         show stream N on /zoom
-  POST /analysis-fps?fps=X update analysis-fps on active detectors
+  POST /interval?value=N   update interval on active preproc elements
   POST /stop          end the pipeline and exit
 
 `video_worker.py --probe FILE OUT.h264` checks an upload and writes its H.264 stream for looping.
 """
 import argparse
 import json
-import math
 import os
 import resource
 import subprocess
@@ -39,9 +38,10 @@ from gi.repository import GLib, Gst, GstApp, GstPbutils, GstRtspServer, GstVideo
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_STREAMS = 16
-ANALYSIS_FPS_MIN = 0.1
-ANALYSIS_FPS_MAX = 120.0
-DEFAULT_ANALYSIS_FPS = 120.0
+INTERVAL_MIN = 0
+INTERVAL_MAX = 1000
+DEFAULT_INTERVAL = 0
+LIVE_QUEUE = "queue max-size-buffers=1 leaky=downstream"
 OVERVIEW = (1920, 1080)
 QUEUE = "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0"
 # Hardware H.264 encoder settings: constant bit rate and an IDR frame every 30 frames, so players can join
@@ -133,7 +133,7 @@ class Worker:
         self.inputs = config["inputs"][:MAX_STREAMS]
         self.n = len(self.inputs)
         self.detectors = config["detectors"]
-        self.analysis_fps = float(config.get("analysis_fps", DEFAULT_ANALYSIS_FPS))
+        self.interval = int(config.get("interval", DEFAULT_INTERVAL))
         self.objects = [0] * self.n
         self.analyses = [0] * self.n
         self.frames = [0] * self.n
@@ -164,8 +164,9 @@ class Worker:
                      f"! video/x-h264,stream-format=byte-stream,alignment=au "
                      f"! appsink name={name} sync=true max-buffers=4 drop=false emit-signals=true"
                for name, rate in OUTPUTS.items()}
-        parts = [f"pandorayolov5 name=det{k} model=\"{d['model']}\" precision={d['precision']} class-id={d['class_id']} "
-                 f"score-threshold={c['score_threshold']} analysis-fps={self.analysis_fps:g} post-messages=true"
+        parts = [f"pandorayolov5preproc name=pre{k} interval={self.interval} ! {QUEUE} "
+                 f"! pandorayolov5infer name=inf{k} model=\"{d['model']}\" precision={d['precision']} ! {QUEUE} "
+                 f"! pandorayolov5post name=post{k} class-id={d['class_id']} score-threshold={c['score_threshold']} post-messages=true"
                  for k, d in enumerate(self.detectors)]
         parts += [f"{p['COMPOSER']} name=mix background=0 {p['COMPOSER_OPTS']} " + " ".join(
                      f"sink_{i}::position=<{(i % g) * tw},{(i // g) * th}> sink_{i}::dimensions=<{tw},{th}>"
@@ -189,10 +190,11 @@ class Worker:
             else:
                 src = f"rtmp2src name=src{i} ! flvdemux ! h264parse"
             k = item["detector"]
-            detect = "" if k is None else f"det{k}.sink_{i} det{k}.src_{i} ! {QUEUE} ! pandoraoverlay ! "
+            in_q = LIVE_QUEUE if item["kind"] in ("rtsp", "rtmp") else QUEUE
+            detect = "" if k is None else f"pre{k}.sink_{i} post{k}.src_{i} ! {QUEUE} ! pandoraoverlay ! "
             hud = (f'textoverlay name=hud{i} text="" halignment=right valignment=top '
                    f'shaded-background=true font-desc="Sans, Bold 22" ! ')
-            parts.append(f"{src} ! {QUEUE} ! {p['H264_DEC']} ! {nv12} ! {QUEUE} ! {detect}{hud}tee name=t{i} "
+            parts.append(f"{src} ! {QUEUE} ! {p['H264_DEC']} ! {nv12} ! {in_q} ! {detect}{hud}tee name=t{i} "
                          f"t{i}. ! {QUEUE} ! mix.sink_{i} t{i}. ! {QUEUE} ! sel.sink_{i}")
         return " ".join(parts)
 
@@ -231,22 +233,22 @@ class Worker:
         self.pipeline.get_by_name("zoom").send_event(event)
         return False
 
-    def set_analysis_fps(self, value):
-        """Updates analysis-fps on every pandorayolov5 element while the pipeline is running."""
-        if not math.isfinite(value) or not ANALYSIS_FPS_MIN <= value <= ANALYSIS_FPS_MAX:
-            return f"Analysis FPS must be between {ANALYSIS_FPS_MIN:g} and {ANALYSIS_FPS_MAX:g}"
+    def set_interval(self, value):
+        """Updates interval on every pandorayolov5preproc element while the pipeline is running."""
+        if not INTERVAL_MIN <= value <= INTERVAL_MAX:
+            return f"Interval must be between {INTERVAL_MIN} and {INTERVAL_MAX}"
         if self.pipeline is None or self.state in ("stopped", "error"):
             return "The pipeline is not running"
-        self.analysis_fps = float(value)
-        GLib.idle_add(self._set_analysis_fps, self.analysis_fps)
+        self.interval = int(value)
+        GLib.idle_add(self._set_interval, self.interval)
         return None
 
-    def _set_analysis_fps(self, value):
+    def _set_interval(self, value):
         if self.pipeline is not None:
             for k in range(len(self.detectors)):
-                det = self.pipeline.get_by_name(f"det{k}")
-                if det is not None:
-                    det.set_property("analysis-fps", value)
+                pre = self.pipeline.get_by_name(f"pre{k}")
+                if pre is not None:
+                    pre.set_property("interval", value)
         return False
 
     def _update_hud(self):
@@ -264,8 +266,7 @@ class Worker:
                         continue
                     fps = (frames[i] - self._hud_last_frames[i]) / dt
                     if item["detector"] is not None:
-                        afps = (analyses[i] - self._hud_last_analyses[i]) / dt
-                        text = f"{fps:.1f} fps · {afps:.1f}/s"
+                        text = f"{fps:.1f} fps · int={self.interval}"
                     else:
                         text = f"{fps:.1f} fps"
                     hud.set_property("text", text)
@@ -305,7 +306,7 @@ class Worker:
         err, _ = msg.parse_error()
         name = msg.src.get_name() if msg.src else "pipeline"
         for k, d in enumerate(self.detectors):
-            if name == f"det{k}":
+            if name in (f"pre{k}", f"inf{k}", f"post{k}"):
                 name = f"{d['name']} {d['precision']}"
         note = " (the board decodes at most 16 streams at a time)" if "Codec2" in err.message else ""
         return f"{name}: {err.message}{note}"
@@ -341,7 +342,7 @@ class Worker:
     def stats(self, system):
         outputs = {name: {"frames": o.frames, "bytes": o.bytes, "clients": len(o.sources)}
                    for name, o in self.outputs.items()}
-        return dict(system, state=self.state, error=self.error, grid=self.grid, zoom=self.zoom, analysis_fps=self.analysis_fps,
+        return dict(system, state=self.state, error=self.error, grid=self.grid, zoom=self.zoom, interval=self.interval,
                     streams=[{"name": item["name"], "objects": self.objects[i], "frames": self.frames[i],
                               "analyses": self.analyses[i], "detector": item["detector"]}
                              for i, item in enumerate(self.inputs)],
@@ -410,14 +411,14 @@ def serve(worker, port):
             if url.path == "/select":
                 error = worker.select(int(parse_qs(url.query).get("i", ["0"])[0]))
                 return self._json({"zoom": worker.zoom, "error": error}, 409 if error else 200)
-            if url.path == "/analysis-fps":
-                raw = parse_qs(url.query).get("fps", [""])[0]
+            if url.path == "/interval":
+                raw = parse_qs(url.query).get("value", [""])[0]
                 try:
-                    fps = float(raw)
+                    val = int(raw)
                 except ValueError:
-                    return self._json({"error": "Invalid analysis_fps"}, 400)
-                error = worker.set_analysis_fps(fps)
-                return self._json({"analysis_fps": worker.analysis_fps, "error": error}, 409 if error else 200)
+                    return self._json({"error": "Invalid interval"}, 400)
+                error = worker.set_interval(val)
+                return self._json({"interval": worker.interval, "error": error}, 409 if error else 200)
             if url.path == "/stop":
                 worker.stop()
                 return self._json({"state": "stopping"})

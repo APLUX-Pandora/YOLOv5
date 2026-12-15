@@ -6,7 +6,6 @@ a "person" class."""
 import argparse
 import atexit
 import json
-import math
 import os
 import re
 import shutil
@@ -28,9 +27,9 @@ ROOT = Path(__file__).resolve().parent
 DEMO = ROOT.parents[1]
 VIDEOS = DEMO / "samples" / "videos"
 MAX_STREAMS = 16
-ANALYSIS_FPS_MIN = 0.1
-ANALYSIS_FPS_MAX = 120.0
-DEFAULT_ANALYSIS_FPS = 120.0
+INTERVAL_MIN = 0
+INTERVAL_MAX = 1000
+DEFAULT_INTERVAL = 0
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 SOCS = {603: ("qcs8550",), 702: ("qcs8625",), 675: ("qcs8275", "qcs8625"), 676: ("qcs9075",),
@@ -66,20 +65,20 @@ def installed_models(root):
     return {name: found[name] for name in order}
 
 
-def _parse_analysis_fps(value, default=DEFAULT_ANALYSIS_FPS):
+def _parse_interval(value, default=DEFAULT_INTERVAL):
     if value is None:
         if default is None:
-            raise ValueError("Analysis FPS is required")
+            raise ValueError("Interval is required")
         return default
-    if type(value) is bool:
-        raise ValueError("Analysis FPS must be a number")
+    if type(value) is bool or isinstance(value, float):
+        raise ValueError("Interval must be an integer")
     try:
-        fps = float(value)
+        val = int(value)
     except (TypeError, ValueError):
-        raise ValueError("Analysis FPS must be a number") from None
-    if not math.isfinite(fps) or not ANALYSIS_FPS_MIN <= fps <= ANALYSIS_FPS_MAX:
-        raise ValueError(f"Analysis FPS must be between {ANALYSIS_FPS_MIN:g} and {ANALYSIS_FPS_MAX:g}")
-    return fps
+        raise ValueError("Interval must be an integer") from None
+    if not INTERVAL_MIN <= val <= INTERVAL_MAX:
+        raise ValueError(f"Interval must be between {INTERVAL_MIN} and {INTERVAL_MAX}")
+    return val
 
 
 class Video:
@@ -114,7 +113,7 @@ class Video:
         try:
             probe = subprocess.run([self.python, "-c", "import gi; gi.require_version('Gst', '1.0'); "
                                     "from gi.repository import Gst; Gst.init(None); "
-                                    "print(all(Gst.ElementFactory.find(e) for e in ('pandorayolov5', 'pandoraoverlay')))"],
+                                    "print(all(Gst.ElementFactory.find(e) for e in ('pandorayolov5preproc', 'pandorayolov5infer', 'pandorayolov5post', 'pandoraoverlay')))"],
                                    capture_output=True, text=True, env=self._env(), timeout=30)
         except (OSError, subprocess.TimeoutExpired):
             return f"The video page needs the GStreamer Python bindings in {self.python} (package python3-gi)."
@@ -201,7 +200,7 @@ class Video:
             raise ValueError("The score threshold must be a number") from None
         if not 0 < score <= 1:
             raise ValueError("The score threshold must be in (0, 1]")
-        analysis_fps = _parse_analysis_fps(spec.get("analysis_fps"))
+        interval = _parse_interval(spec.get("interval"))
         # Streams with the same model and precision share one pandorayolov5.
         pairs = sorted({c for c in chosen if c}, key=chosen.index)
         detectors = []
@@ -213,7 +212,7 @@ class Video:
                               "class_id": labels.index("person") if persons else -1})
         for entry, choice in zip(inputs, chosen):
             entry["detector"] = pairs.index(choice) if choice else None
-        config = {"inputs": inputs, "detectors": detectors, "score_threshold": score, "analysis_fps": analysis_fps}
+        config = {"inputs": inputs, "detectors": detectors, "score_threshold": score, "interval": interval}
         with self.lock:
             self._stop()
             path = self.work / "session.json"
@@ -265,9 +264,9 @@ class Video:
     def select(self, index):
         return self._call("POST", f"/select?i={int(index)}")
 
-    def set_analysis_fps(self, value):
-        fps = _parse_analysis_fps(value, default=None)
-        return self._call("POST", f"/analysis-fps?fps={fps:g}")
+    def set_interval(self, value):
+        val = _parse_interval(value, default=None)
+        return self._call("POST", f"/interval?value={val}")
 
     def _stop(self):
         proc, port = self.process, self.port
@@ -353,12 +352,12 @@ def make_app(video):
             return jsonify(error="No video session"), 409
         return jsonify(result), (409 if result.get("error") else 200)
 
-    @app.post("/api/video/analysis-fps")
-    def video_analysis_fps():
+    @app.post("/api/video/interval")
+    def video_interval():
         data = request.get_json(force=True, silent=True)
         data = data if isinstance(data, dict) else {}
         try:
-            result = video.set_analysis_fps(data.get("analysis_fps"))
+            result = video.set_interval(data.get("interval"))
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         if result is None:

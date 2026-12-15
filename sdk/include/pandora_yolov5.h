@@ -141,6 +141,34 @@ PYV5_API int pyv5_infer_batch(pyv5_model_t *model, const uint8_t *tensors, size_
 PYV5_API int pyv5_detect_batch(pyv5_model_t *model, const pyv5_image_t *images, size_t n,
                                  const pyv5_params_t *params, pyv5_result_t *results);
 
+/* Raw output tensor element type (for split preproc -> infer -> post pipelines). */
+typedef enum {
+    PYV5_DTYPE_U8 = 0,
+    PYV5_DTYPE_U16 = 1,
+    PYV5_DTYPE_F16 = 2,
+    PYV5_DTYPE_F32 = 3
+} pyv5_dtype_t;
+
+/* Raw QNN output tensor layout and fixed-point quantization parameters. */
+typedef struct {
+    pyv5_dtype_t dtype;
+    float scale;
+    int32_t offset;
+    uint32_t anchors;
+    uint32_t num_classes;
+    size_t output_bytes; /* bytes per image in the raw output tensor */
+} pyv5_output_info_t;
+
+PYV5_API int pyv5_output_info(const pyv5_model_t *model, pyv5_output_info_t *info);
+
+/*
+ * Raw NPU batch execution only (without post-process decoding): `tensors` holds n (1..PYV5_MAX_BATCH)
+ * pre-processed RGB inputs back to back (n x input_width x input_height x 3 bytes), and `raw_outputs`
+ * receives n x output_bytes of raw QNN output tensors. Updates pyv5_last_inference_ms().
+ */
+PYV5_API int pyv5_execute_raw(pyv5_model_t *model, const uint8_t *tensors, size_t n,
+                              uint8_t *raw_outputs, size_t raw_outputs_bytes);
+
 /*
  * A handle belongs to its opening process. Close consumes a same-process handle even if backend
  * teardown returns an error. NULL and *model == NULL are safe to close. No call may be in progress.

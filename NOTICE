@@ -22,8 +22,9 @@ Pandora GStreamer plugins and basics tutorial (gstreamer/plugins/, gstreamer/bas
     See LICENSES/Apache-2.0.txt.
   - gstreamer/basics/: GStreamer basics tutorial scripts and C example from pandora-gstreamer 1.2.1,
     licensed under Apache-2.0. See LICENSES/Apache-2.0.txt.
-  - libgstpandorayolov5.so: YOLOv5 GStreamer element for this Demo, built on the pandora-gstreamer
-    analyzer core (Apache-2.0). See LICENSES/Apache-2.0.txt.
+  - libgstpandorayolov5.so: YOLOv5 GStreamer plugin for this Demo providing the three-stage
+    pipeline elements (pandorayolov5preproc, pandorayolov5infer, pandorayolov5post), licensed under
+    Apache-2.0. See LICENSES/Apache-2.0.txt.
 
 GStreamer and GLib
   Both GStreamer plugins dynamically link to the GStreamer and GLib libraries installed on the

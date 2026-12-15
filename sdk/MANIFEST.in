@@ -2,3 +2,6 @@ include VERSION
 recursive-include include *.h
 recursive-include lib *
 include wheels/pandora_runtime-*.whl
+include PYTHON_API.md
+include RUNTIME_API.md
+include SHA256SUMS

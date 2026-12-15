@@ -1,14 +1,14 @@
 #!/usr/bin/python3
-"""04 Read the boxes of pandorayolov5 in your own Python code.
+"""04 Read the boxes of pandorayolov5preproc/infer/post in your own Python code.
 
-Builds the pipeline of 01 without the encoder (hardware-decoded NV12 straight into pandorayolov5
-for the fused NV12 NEON fast path, without videoconvert to RGB), and reads the boxes attached to every frame
-(GstVideoRegionOfInterestMeta with an ObjectDetection parameter) in a pad probe. Put your own logic where
-the boxes are printed.
-  adds to basics 10:  pandorayolov5 in the pipeline, and the label, confidence and box of each region
+Builds the straight-line three-element serial pipeline of 01 without the encoder (hardware-decoded NV12 GBM
+straight into pandorayolov5preproc for Adreno EGL zero-copy preprocessing, without videoconvert to RGB),
+and reads the boxes attached to every frame (GstVideoRegionOfInterestMeta with an ObjectDetection parameter)
+in a pad probe. Put your own logic where the boxes are printed.
+  adds to basics 10:  pandorayolov5preproc -> pandorayolov5infer -> pandorayolov5post in the pipeline
   usage:  /usr/bin/python3 gstreamer/examples/04_read_results/read_results.py [INPUT.mp4=samples/videos/pedestrian_area.mp4]
-          (the system Python, which has the GStreamer bindings python3-gi; without INPUT, samples/videos/pedestrian_area.mp4 is made as in 01)
-  env:    MODEL, PRECISION, CLASS_ID (as in 01)
+          (the system Python, which has the GStreamer bindings python3-gi)
+  env:    MODEL, PRECISION, CLASS_ID, INTERVAL, BACKEND (as in 01)
   you should see, once a second:  frame 30: 10 persons
                                     person 73% at 1032,508 38x94
 """
@@ -43,7 +43,7 @@ def on_frame(pad, info, counter):
         return Gst.PadProbeReturn.OK
     buffer = info.get_buffer()
     boxes = []
-    while True:  # pandorayolov5 numbers the boxes on each frame 0, 1, 2, ...
+    while True:  # pandorayolov5post numbers the boxes on each frame 0, 1, 2, ...
         roi = GstVideo.buffer_get_video_region_of_interest_meta_id(buffer, len(boxes))
         if roi is None:
             break
@@ -59,26 +59,34 @@ def on_frame(pad, info, counter):
 
 def main():
     Gst.init(None)
-    if Gst.ElementFactory.find("pandorayolov5") is None:
-        sys.exit("pandorayolov5 cannot be loaded; run first: source gstreamer/setup_env.sh")
+    for elem in ("pandorayolov5preproc", "pandorayolov5infer", "pandorayolov5post"):
+        if Gst.ElementFactory.find(elem) is None:
+            sys.exit(f"{elem} cannot be loaded; run first: source gstreamer/setup_env.sh")
     source = sys.argv[1] if len(sys.argv) > 1 else "samples/videos/pedestrian_area.mp4"
-    if len(sys.argv) < 2:
-        subprocess.run([str(EXAMPLES / "_street_sample.sh"), source], check=True)
+    if not os.path.isfile(source):
+        sys.exit(f"input video not found: {source}")
     model = os.environ.get("MODEL", str(EXAMPLES.parents[1] / "models" / "yolov5s"))
     precision = os.environ.get("PRECISION") or "w8a8"
+    class_id = os.environ.get("CLASS_ID", "0")
+    interval = os.environ.get("INTERVAL", "0")
+    backend = os.environ.get("BACKEND", "auto")
     decoder, caps = board_profile()
     pipeline = Gst.parse_launch(
         f'filesrc location="{source}" ! qtdemux ! h264parse ! {decoder} ! {caps} '
-        f'! pandorayolov5 model="{model}" precision={precision} class-id={os.environ.get("CLASS_ID", "0")} ! fakesink name=sink')
+        f'! queue ! pandorayolov5preproc backend={backend} interval={interval} '
+        f'! queue ! pandorayolov5infer model="{model}" precision={precision} '
+        f'! queue ! pandorayolov5post class-id={class_id} ! fakesink name=sink')
 
     counter = [0]
+    failed = [False]
     pipeline.get_by_name("sink").get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, on_frame, counter)
     loop = GLib.MainLoop()
 
     def on_message(bus, message):
         if message.type == Gst.MessageType.ERROR:
-            error, debug = message.parse_error()
+            error, _ = message.parse_error()
             print(f"error: {error.message}", file=sys.stderr)
+            failed[0] = True
             loop.quit()
         elif message.type == Gst.MessageType.EOS:
             print(f"end of stream after {counter[0]} frames")
@@ -94,6 +102,8 @@ def main():
         sys.exit(message.parse_error()[0].message if message else "the pipeline cannot start; run with GST_DEBUG=3 for details")
     loop.run()
     pipeline.set_state(Gst.State.NULL)
+    if failed[0]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

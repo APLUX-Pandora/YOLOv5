@@ -1,6 +1,6 @@
 # GStreamer plugin API
 
-`gstreamer/plugins/libgstpandorayolov5.so` · element `pandorayolov5` · Detect objects in many video streams with one YOLOv5 model on the NPU, inside GStreamer pipelines. Any YOLOv5 model folder works: every size and precision, and your own model with its own classes and input size.
+`gstreamer/plugins/libgstpandorayolov5.so` · elements `pandorayolov5preproc`, `pandorayolov5infer`, `pandorayolov5post` · Split three-stage YOLOv5 object detection on the Qualcomm NPU with Adreno EGL zero-copy preprocessing for single and multi-stream video pipelines.
 
 Back to the [GStreamer guide](README.md).
 
@@ -8,171 +8,147 @@ Back to the [GStreamer guide](README.md).
 
 ```bash
 source gstreamer/setup_env.sh
-gst-inspect-1.0 pandorayolov5      # lists the pads and every property below
+gst-inspect-1.0 pandorayolov5preproc
+gst-inspect-1.0 pandorayolov5infer
+gst-inspect-1.0 pandorayolov5post
+gst-inspect-1.0 pandoraoverlay
 ```
 
-`setup_env.sh` adds `gstreamer/plugins` to `GST_PLUGIN_PATH` and the directory of the Pandora Runtime library, from the Runtime wheel installed in the Demo's environment (the active virtual environment, else `.venv`), to `LD_LIBRARY_PATH`; it copies nothing. The element loads the model when the pipeline starts (NULL to READY) and refuses to start, with an authorization error, on a device without a valid license.
+`pandorayolov5infer` loads the encrypted YOLOv5 model when transitioning `NULL -> READY`. If the device has no valid license (`sudo lms check`), the model directory is missing, the target precision is not downloaded, or `device-id` is invalid for the board, `pandorayolov5infer` refuses to start and posts an explicit error on the GStreamer bus.
 
 ## Pads and caps
 
-| Pad | Direction | Caps |
-| --- | --- | --- |
-| `sink_%u` (request) | in | `video/x-raw(memory:GBM)` NV12 straight from the hardware decoder, or system-memory NV12, RGB or BGR |
-| `src_%u` | out | The same caps as its `sink_%u`; buffers pass through unchanged, with the boxes attached |
+| Element | Pad | Direction | Caps |
+| --- | --- | --- | --- |
+| `pandorayolov5preproc` | `sink_%u` (request, up to `max-batch`) | sink | `video/x-raw(memory:GBM), format=NV12`; `video/x-raw, format={ NV12, RGB, BGR }` |
+| `pandorayolov5preproc` | `src` (always) | src | `application/x-pandora-yolov5-tensor, width=(int)W, height=(int)H, format=(string)RGB` |
+| `pandorayolov5infer` | `sink` (always) | sink | `application/x-pandora-yolov5-tensor, width=(int)W, height=(int)H, format=(string)RGB` |
+| `pandorayolov5infer` | `src` (always) | src | `application/x-pandora-yolov5-output` |
+| `pandorayolov5post` | `sink` (always) | sink | `application/x-pandora-yolov5-output` |
+| `pandorayolov5post` | `src_%u` (request) | src | `video/x-raw(memory:GBM), format=NV12`; `video/x-raw, format={ NV12, RGB, BGR }` |
 
-The element natively accepts hardware-decoded `video/x-raw(memory:GBM),format=NV12` as well as system-memory `NV12`, `RGB`, and `BGR`. When receiving `NV12` (GBM or system memory), it automatically detects the pixel format and colorimetry (`BT.601` / `BT.709`) and engages the fused `pandora-vision` NV12 NEON preprocessing fast path with no extra properties. **Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5`** on hardware-decoded video streams: CPU color conversion adds unnecessary overhead and bypasses the fused NV12 fast path. Use `RGB` or `BGR` input only when your upstream source is already software RGB/BGR (such as OpenCV or `appsrc`). See [examples/05_input_formats.sh](examples/05_input_formats.sh).
+Streams enter `pandorayolov5preproc` on request pads `sink_%u` (stream indices may be non-contiguous; requests beyond `max-batch` are refused) and exit `pandorayolov5post` on matching request pads `src_%u` with the original video buffer and attached detection metadata.
 
-Each stream uses one pad pair `sink_N` / `src_N`; one element serves 1–32 streams with one model (32 is the model's largest batch; a 33rd pad request is refused). Put the element right after the decoder and keep the queues around it short:
+`pandorayolov5preproc` negotiates the model input width and height automatically from downstream `pandorayolov5infer` caps (supporting custom input sizes with zero algorithm properties on `preproc`). On hardware-decoded `video/x-raw(memory:GBM), format=NV12`, `pandorayolov5preproc` defaults to **Adreno EGL 1.5 + GLES 3.2 Compute Shader** zero-copy DMA-BUF import with `GL_EXT_buffer_storage` persistent-mapped output, and automatically falls back to fused `pandora-vision` CPU NEON for system-memory `NV12`/`RGB`/`BGR` or platforms without an Adreno GPU. **Do not insert `videoconvert ! video/x-raw,format=RGB` before `pandorayolov5preproc`** on decoded video streams.
 
-```text
-... ! qtic2vdec ! queue max-size-buffers=2 ! det.sink_0   det.src_0 ! queue max-size-buffers=2 ! pandoraoverlay ! ...
-... ! qtic2vdec ! queue max-size-buffers=2 ! det.sink_1   det.src_1 ! queue max-size-buffers=2 ! pandoraoverlay ! ...
-pandorayolov5 name=det model=models/yolov5s precision=w8a8 class-id=0
+Straight-line serial single-stream fragment:
+
+```bash
+qtic2vdec ! "video/x-raw(memory:GBM),format=NV12" \
+  ! queue ! pandorayolov5preproc \
+  ! queue ! pandorayolov5infer model=models/yolov5s precision=w8a8 \
+  ! queue ! pandorayolov5post class-id=0 score-threshold=0.25 \
+  ! pandoraoverlay ! ...
 ```
 
-## Choose the model and precision
+### Choose the model and precision
 
-`model` is the model folder, which chooses the size (or your own model), and `precision` chooses the model file in it. The device is detected:
+Set `model` on `pandorayolov5infer` to any YOLOv5 model directory containing `model.json` and `<soc>/<precision>/<name>.bin.aidem` (for example `models/yolov5s`, `models/yolov5n`, `models/yolov5m`, `models/yolov5l`, `models/yolov5x`, or a custom model directory). Set `precision` to `w8a8`, `w8a16`, or `fp16` (empty uses `default_precision` from `model.json`). Missing files or unsupported precisions for the current SoC fail immediately at `NULL -> READY` with the exact missing path or available precisions. To switch model or precision, stop the pipeline (`NULL`), update `model` / `precision`, and restart.
 
-```text
-pandorayolov5 model=models/yolov5s precision=w8a8      loads models/yolov5s/<device>/w8a8/yolov5s.bin.aidem
-pandorayolov5 model=models/my_model precision=w8a8     loads models/my_model/<device>/w8a8/my_model.bin.aidem
-```
+### Choose the streams
 
-Only that file is loaded. Without `precision`, the model's `default_precision` in `model.json` is used (w8a8 for the official models). If the file is not downloaded, the pipeline does not start and the error names it. To switch, set the pipeline to NULL, change the properties and start it again:
-
-```c
-gst_element_set_state(pipeline, GST_STATE_NULL);
-g_object_set(det, "model", "models/yolov5s", "precision", "w8a8", NULL);
-gst_element_set_state(pipeline, GST_STATE_PLAYING);
-```
-
-A pipeline that `gst_parse_launch` built with `qtdemux` (mp4 files) cannot start a second time, with or without this element, because the parser links the demuxer only once; build a new pipeline there.
-
-## Choose the streams
-
-The element analyzes the streams connected to it, and only those. Connect the pads before the pipeline starts. The pad numbers need not be consecutive, and number N is the `stream` in the [bus messages](#bus-messages). Here streams 1 and 3 of four are analyzed:
-
-```text
-pandorayolov5 name=det model=models/yolov5s precision=w8a8
-... ! qtic2vdec ! queue max-size-buffers=2 ! mix.sink_0
-... ! qtic2vdec ! queue max-size-buffers=2 ! det.sink_1   det.src_1 ! queue max-size-buffers=2 ! pandoraoverlay ! mix.sink_1
-... ! qtic2vdec ! queue max-size-buffers=2 ! mix.sink_2
-... ! qtic2vdec ! queue max-size-buffers=2 ! det.sink_3   det.src_3 ! queue max-size-buffers=2 ! pandoraoverlay ! mix.sink_3
-```
-
-All streams of one element share its model and properties. For another model, class, threshold or analysis rate on some streams, add a second element with its own `name` and connect those streams to it; each element loads its own copy of its model:
-
-```text
-pandorayolov5 name=persons  model=models/yolov5s precision=w8a8 class-id=0
-pandorayolov5 name=vehicles model=models/yolov5s precision=w8a8 class-id=2
-... ! persons.sink_0    persons.src_0  ! ...
-... ! vehicles.sink_1   vehicles.src_1 ! ...
-```
+Connect only the streams you want analyzed to `pre.sink_%u` and `post.src_%u`; unanalyzed streams bypass the chain directly to the composer or sink. To run a different model, precision, or threshold set on another subset of streams, add a second `preproc -> infer -> post` chain in the same pipeline.
 
 ## Properties
 
+### `pandorayolov5preproc`
+
 | Property | Type | Default | Range | Applies | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `model` | string | — | — | at start | YOLOv5 model folder: `model.json` plus `<device>/<precision>/` files (see [Model setup](../docs/MODEL_SETUP.md)) |
-| `precision` | string | the model's default | `w8a8`, `w8a16`, `fp16` | at start | Precision to load; its files for this device must be present (the official models have `w8a8`, `w8a16` and `fp16`; `w8a8` and `w8a16` on QCS6490) |
-| `performance-mode` | enum | `burst` | Runtime modes | at start | Pandora Runtime NPU mode (see [Runtime](../sdk/RUNTIME_API.md)) |
-| `score-threshold` | float | 0.25 | 0.01–1 | live | Minimum objectness × class score |
-| `iou-threshold` | float | 0.45 | 0–1 | live | Per-class non-maximum suppression IoU |
-| `class-id` | int | -1 | -1 to classes − 1 | live | Keep one class of the model's labels ([classes](#classes)); -1 keeps all. Out of range: an error at start, ignored with a warning while running |
-| `analysis-fps` | double | 10 | 0.1–120 | live | Frames analyzed per second on each stream |
-| `attach-meta` | boolean | true | — | live | Attach the latest boxes to every buffer |
-| `post-messages` | boolean | false | — | live | Post one bus message per analyzed frame |
-| `batches` | uint64 | — | read-only | — | Inference batches run so far |
-| `skipped` | uint64 | — | read-only | — | Analysis frames skipped because the stream's previous frame was still queued |
+| `backend` | enum | `auto` | `auto`, `egl`, `cpu` | at start | Preprocessing backend: `auto` uses Adreno EGL for GBM NV12 with CPU NEON fallback |
+| `batch-timeout-ms` | uint | `40` | `1..1000` | at start | Maximum wait (ms) to gather frames across active streams into one batch |
+| `max-batch` | uint | `32` | `1..32` | at start | Maximum number of streams/frames batched together; excess `sink_%u` requests are refused |
+| `model` | string | `NULL` | path | at start | Optional fallback model directory to read input dimensions when not linked to `pandorayolov5infer` |
+| `interval` | uint | `0` | `0..1000` | live | Frames skipped between inferences per stream (`0` = every frame, `1` = every 2nd frame, `2` = every 3rd frame); skipped frames pass straight through reusing the last boxes |
+| `batches` | uint64 | `0` | `0..MAX` | read-only | Total batches emitted so far |
+| `egl-active` | boolean | `FALSE` | `TRUE` / `FALSE` | read-only | `TRUE` when Adreno EGL 1.5 + GLES 3.2 Compute Shader preprocessing is active |
 
-*At start* properties are read when the pipeline starts; change them before. *Live* properties can change while the pipeline runs and apply from the next analysis.
+### `pandorayolov5infer`
+
+| Property | Type | Default | Range | Applies | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `model` | string | `NULL` | path | at start | YOLOv5 model directory (`model.json` and `<soc>/<precision>/` files) |
+| `precision` | string | `NULL` | `w8a8`, `w8a16`, `fp16`, or empty | at start | Model precision; empty uses `default_precision` from `model.json` |
+| `performance-mode` | enum | `burst` | `burst`, `sustained-high-performance`, `high-performance`, `balanced`, `power-saver`, `high-power-saver`, `low-power-saver`, `low-balanced` | at start | Pandora Runtime NPU performance mode |
+| `priority` | enum | `normal` | `low`, `normal`, `normal-high`, `high` | at start | Pandora Runtime NPU execution priority |
+| `device-id` | uint | `0` | `0..15` | at start | NPU device ID forwarded to `pandora_runtime_config_t.device_id` (`0` on single-NPU SoCs; `0` or `1` on dual-NPU devices); invalid IDs fail at start without fallback |
+| `batches` | uint64 | `0` | `0..MAX` | read-only | Total NPU inference batches executed so far |
+| `last-inference-ms` | double | `0.0` | `0.0..1e9` | read-only | Duration in milliseconds of the last NPU batch execution |
+
+### `pandorayolov5post`
+
+| Property | Type | Default | Range | Applies | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| `score-threshold` | float | `0.25` | `0.01..1.0` | live | Minimum `objectness x class` confidence score |
+| `iou-threshold` | float | `0.45` | `0.0..1.0` | live | Per-class greedy NMS IoU threshold |
+| `class-id` | int | `-1` | `-1..4095` | live | Keep a single class index (`0` = `person` in COCO models), or `-1` for all classes |
+| `attach-meta` | boolean | `TRUE` | `TRUE` / `FALSE` | live | Attach `GstVideoRegionOfInterestMeta` (`ObjectDetection`) to each output frame |
+| `post-messages` | boolean | `FALSE` | `TRUE` / `FALSE` | live | Post a `pandora-detections` element message on the bus per frame |
+| `frames` | uint64 | `0` | `0..MAX` | read-only | Total output frames emitted across all streams |
+
+"at start" properties take effect on `NULL -> READY` (or `READY -> PAUSED` for `preproc` backend setup). "live" properties (`preproc.interval` and all `post` controls) are thread-safe and take effect immediately on the next batch without restarting the pipeline.
 
 ## Set properties
 
-In a pipeline description:
+Pipeline description:
 
 ```bash
-gst-launch-1.0 ... ! pandorayolov5 model=models/yolov5s precision=w8a8 class-id=0 score-threshold=0.4 iou-threshold=0.5 ! ...
+gst-launch-1.0 ... ! queue ! pandorayolov5preproc backend=auto interval=0 \
+  ! queue ! pandorayolov5infer model=models/yolov5s precision=w8a8 device-id=0 \
+  ! queue ! pandorayolov5post score-threshold=0.35 iou-threshold=0.45 class-id=0 ! ...
 ```
 
-In C, on the element (named `det` here), before or while the pipeline runs:
+C (`g_object_set`):
 
 ```c
-GstElement *det = gst_bin_get_by_name(GST_BIN(pipeline), "det");
-g_object_set(det, "class-id", 2, "score-threshold", 0.5f, NULL);   /* cars only, stricter */
-gst_object_unref(det);
+g_object_set(preproc, "interval", (guint)1, NULL);
+g_object_set(infer, "model", "models/yolov5s", "precision", "w8a8", "device-id", (guint)0, NULL);
+g_object_set(post, "score-threshold", 0.35f, "class-id", 0, "post-messages", TRUE, NULL);
 ```
 
-In Python (GObject introspection):
+Python (`set_property`):
 
 ```python
-det = pipeline.get_by_name("det")
-det.set_property("iou-threshold", 0.3)
-print(det.get_property("batches"))
+preproc.set_property("interval", 1)
+infer.set_property("model", "models/yolov5s")
+infer.set_property("precision", "w8a8")
+infer.set_property("device-id", 0)
+post.set_property("score-threshold", 0.35)
+post.set_property("class-id", 0)
 ```
 
 ## Classes
 
-The classes belong to the model: the element reads the `labels` of the model folder's `model.json`, and the index is the `class-id`. To list them:
+Classes come from the `labels` array in the loaded model folder's `model.json` (0-based index = `class-id`; in COCO YOLOv5 models, `0` is `person`). List the classes of any model folder with:
 
 ```bash
-python3 -c 'import json; print(*enumerate(json.load(open("models/yolov5s/model.json"))["labels"]), sep="\n")'
+python3 -c 'import json; print("\n".join(f"{i}: {n}" for i, n in enumerate(json.load(open("models/yolov5s/model.json"))["labels"])))'
 ```
-
-The official models have the 80 COCO classes (0 is `person`); a model you trained has yours ([Use your own model](../docs/CUSTOM_MODEL.md)).
 
 ## Outputs
 
-### Boxes on every buffer
-
-With `attach-meta=true`, every buffer leaving `src_N` carries the latest boxes of its stream as `GstVideoRegionOfInterestMeta`, in source pixels:
-
-| Field | Value |
-| --- | --- |
-| `roi_type` | The class label as a quark, for example `person` |
-| `x`, `y`, `w`, `h` | The box in pixels of this stream's frames |
-| `id` | 0…N-1 on each buffer |
-| `ObjectDetection` parameter | `label` (string), `confidence` (double, percent), `class-id` (int), `color` (uint, 0xRRGGBBAA) |
-
-This is the layout `qtimetamux` produces, so `qtioverlay`, `pandoraoverlay` and applications read it alike. C iterates the metas with `gst_buffer_iterate_meta_filtered`; Python looks them up by id with `GstVideo.buffer_get_video_region_of_interest_meta_id(buffer, i)` until it returns `None`. Both are in [examples/04_read_results](examples/04_read_results/).
-
-### Bus messages
-
-With `post-messages=true`, the element posts one element message `pandora-detections` per analyzed frame:
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `stream` | uint | The stream index N of `sink_N` |
-| `pts` | uint64 | Timestamp of the analyzed frame |
-| `count` | uint | Number of boxes |
-| `detections` | list of `box` structures | `x1`, `y1`, `x2`, `y2`, `score` (float), `class-id` (int), `label` (string) |
-
-`gst-launch-1.0 -m` prints them; the examples count them. Reading the `detections` list from Python needs the `python3-gst-1.0` bindings; the boxes on the buffers do not.
+- **Buffer metadata (`attach-meta=true`)**: `pandorayolov5post` attaches one `GstVideoRegionOfInterestMeta` per detection in source-image pixels, numbered `id = 0..N-1` on each buffer. Each ROI meta carries an `ObjectDetection` `GstStructure` with fields: `label` (`string`), `confidence` (`double`, percentage `0..100`), `class-id` (`int`), and `color` (`uint`, ARGB). See `examples/04_read_results/read_results.py` and `read_results.c` for reading boxes in Python and C.
+- **Bus messages (`post-messages=true`)**: `pandorayolov5post` posts an element message named `pandora-detections` with fields: `stream` (`uint`, matching `sink_%u` / `src_%u`), `pts` (`guint64`), `count` (`uint`), and `detections` (`GST_TYPE_LIST` of `box` structures containing `x1`, `y1`, `x2`, `y2`, `score` as `float`, `class-id` as `int`, and `label` as `string`).
 
 ## How it works
 
-- Each stream is analyzed `analysis-fps` times per second. A chosen frame is letterboxed to the model input (640×640 for the official models) on its own streaming thread and passed on at once; frames are never held back.
-- One inference thread runs a batch when every active stream has a frame waiting, or after 1 / `analysis-fps` seconds. The batch runs as one NPU execution.
-- New boxes apply from the next frame of each stream. Frames in between carry the latest boxes.
+- **Three-stage pipelined serial execution**: `queue` elements between `preproc`, `infer`, and `post` overlap GPU/CPU preprocessing, QNN NPU batch execution, and stateless post-processing across consecutive batches.
+- **Zero-copy frame passthrough & 100% synchronization**: Original frame buffers travel inside custom batch metadata without `tee` or `metamux`, guaranteeing every output frame carries its exact detections with zero deadlock.
+- **Buffer pool reuse**: Both `pandorayolov5preproc` and `pandorayolov5infer` reuse large batch tensor allocations via `GstBufferPool` to avoid per-batch `mmap`/`munmap` page faults.
+- **Live stream overload control**: Place `queue max-size-buffers=1 leaky=downstream` before `preproc` on live RTSP/camera streams so stale frames drop at the entry without building latency, and adjust `preproc.interval` live (`0`, `1`, `2`, …) to sustain full frame rate across high stream counts.
 
-## pandoraoverlay
+## `pandoraoverlay`
 
-`gstreamer/plugins/libgstpandoraoverlay.so` · element `pandoraoverlay` draws the boxes on NV12 frames, in place, for images where the official `qtioverlay` is unavailable. Properties: `thickness` (default 4 px) and `color` (0xRRGGBBAA, used for boxes without a color).
+Shipped alongside `libgstpandorayolov5.so` in `gstreamer/plugins/libgstpandoraoverlay.so` (unchanged from the pinned `pandora-gstreamer` release). It draws `GstVideoRegionOfInterestMeta` boxes and labels in-place on `NV12` buffers using the `ObjectDetection` `color` field.
 
 ## Errors and limits
 
 | Situation | What happens |
 | --- | --- |
-| No valid device license | The pipeline does not start; the bus reports the authorization error |
-| Missing or wrong `model` folder, or a model for another SoC | The pipeline does not start; the bus reports what is missing |
-| A 33rd stream | The pad request is refused |
-| More than 16 hardware decoders on QCS8550 (Aidlux Ubuntu 22.04) | The 17th decoder fails with `Codec2 encountered an un-recovarable error`, at any resolution |
-| An RTSP camera without a frame rate | A fixed frame rate in the caps after `qtivcomposer` fails to negotiate; leave it out, as example 03 does |
-| Many video files decoded as fast as they can be read | With some videos, one of 16 hardware decoders fails at start-up with the same Codec2 error; play files in real time (`identity sync=true` after the parser), as the examples do. Cameras and RTSP streams are paced already |
+| No valid device license | `pandorayolov5infer` refuses `NULL -> READY` and posts an authorization error on the bus |
+| Invalid `device-id` | Pandora Runtime rejects the unavailable NPU device ID at `NULL -> READY` without falling back to `0` |
+| Missing model directory or precision file | `pandorayolov5infer` refuses `NULL -> READY` with the missing path or available precisions |
+| `backend=egl` without Adreno EGL/DRM | `pandorayolov5preproc` refuses `READY -> PAUSED` with the EGL error (`backend=auto` falls back to CPU NEON) |
+| More than `max-batch` (32) streams | `pandorayolov5preproc` refuses additional `sink_%u` pad requests |
 
-The multi-stream examples and the Web Demo run YOLOv5s w8a8 by default. Larger sizes and higher-precision models take longer per frame; measure your own combination with `MODEL` and `PRECISION` before choosing a stream count.
-
-Measured on QCS8550 with YOLOv5s w8a8 and example 02, 16 streams in a 1920×1080 grid, `analysis-fps=10`: with the 1080p30 street video the player receives 30 fps (901 frames in 30 s) and the board's CPU is 47% busy; with the 1080p 23.976 fps crosswalk sample video, 24 fps (719 frames in 30 s) and 49%.
-
-The hardware encoder handles about 265 frames per second at 1080p, so 16 separate 1080p30 encodes do not fit; encode one overview, as example 02 does. Board notes shared by all Demos are in [basics/README.md](basics/README.md#notes-from-our-boards).
+Hardware video decoder session limits depend on the board and system image (typically up to 16 concurrent hardware decoders alongside hardware encoding on flagship SoCs). Raise the file descriptor limit (`ulimit -n 65536`) for high stream counts. See [basics/README.md](basics/README.md) for board-wide GStreamer notes.
